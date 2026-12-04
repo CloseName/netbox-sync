@@ -161,7 +161,8 @@ def execute_esxi_runtime(nb_api, hosts, config, *, confirmed=False, before_write
 
         verified_uuid = legacy_anchor(config.settings)
         retained_hosts = tuple(
-            host for host in hosts
+            host
+            for host in hosts
             if host.source_id == verified_uuid and host.source_id in network_host_ids and host.source_id not in host_ids
         )
 
