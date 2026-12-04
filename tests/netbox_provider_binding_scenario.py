@@ -21,6 +21,20 @@ from netbox_guard.dependencies import DependencyGuardBlocked
 from netbox_guard.service import _claims
 
 assert connection.settings_dict['NAME'] == 'netbox_sync_guard_test'
+# The request-local field filter must preserve zero, false and filled values.
+from netbox.ui.attrs import PLACEHOLDER_HTML
+from netbox_guard.card_layout import populated_panel
+field_panel = SimpleNamespace(
+    get_context=lambda ctx: {'attrs': [{'label': str(i), 'value': v}
+                                       for i, v in enumerate(ctx['values'])]},
+    should_render=lambda ctx: True,
+)
+visible = populated_panel(field_panel)
+values = [PLACEHOLDER_HTML, '', None, 0, False, 'endpoint']
+assert [r['value'] for r in visible.get_context({'values': values})['attrs']] == [0, False, 'endpoint']
+assert not visible.should_render(visible.get_context({'values': [PLACEHOLDER_HTML]}))
+assert len(field_panel.get_context({'values': values})['attrs']) == 6
+
 call_command('makemigrations', 'netbox_guard', check=True, dry_run=True, verbosity=0)
 # The exact ESXi prerequisites must exist on fresh install without manual setup.
 from netbox_guard.managed_fields import configure_managed_fields
