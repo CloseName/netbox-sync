@@ -111,7 +111,17 @@ def _prepare_connection(state, data):
     endpoint = {k: data[k] for k in ("address", "port", "verify_tls")}
     if "key" in state and any(state.get(k) != endpoint[k] for k in ("address", "port")):
         if state.get("collected_at") or state["status"] == "CONNECTED":
-            return data, {"error": "ENDPOINT_CHANGED", "status": state["status"]}
+            if (
+                data["replace_address_from"] != state["address"]
+                or data["port"] != state["port"]
+                or data["verify_tls"] != state["verify_tls"]
+            ):
+                return data, {"error": "ENDPOINT_CHANGED", "status": state["status"]}
+            state.update(address=data["address"])
+            data.update(
+                sync_enabled=state.get("sync_enabled", True), interval_minutes=state.get("interval_minutes", 60)
+            )
+            return data, None
         # A different candidate gets a separate key, ownership marker and host pin.
         state.clear()
     if "key" not in state:
@@ -156,12 +166,13 @@ def _run_collector(value):
     return result
 
 
-def _collect(store, path, state, command, policy):
+def _collect(store, path, state, command, policy, *, replacing=False):
     """Persist reservation before remote work and retain successful SSH preparation."""
     vm, operation, data = command
     state["next_attempt"] = time.time() + state.get("interval_minutes", 60) * 60
     state.update(status="RUNNING", error=None, error_stage=None, started_at=time.time())
-    atomic(path, state)  # Persist key before any remote mutation; retries reuse it.
+    if not replacing:
+        atomic(path, state)  # Persist key before any remote mutation; retries reuse it.
     url, read_token = runtime_netbox(store.path, "read")
     _, apply_token = runtime_netbox(store.path, "apply")
     value = {
@@ -185,6 +196,14 @@ def _collect(store, path, state, command, policy):
     ):
         state.update(ssh_port=result["ssh_port"], host_key=result["host_key"])
     if result.get("error"):
+        if replacing:
+            return {
+                "error": result["error"],
+                "error_stage": result.get("error_stage"),
+                "address": state["address"],
+                "port": state["port"],
+                "ssh_port": state.get("ssh_port"),
+            }
         state.update(status="ATTENTION", error=result["error"], error_stage=result.get("error_stage"))
     else:
         if operation == "connect":
@@ -256,7 +275,15 @@ def handle(store, lock_path, payload, *, scheduled_policy=None):
         state = _read_state(path)
         if scheduled_policy is not None and not collection_due(state, time.time()):
             return public(state)
+        replacing = False
         if operation == "connect":
+            if scheduled_policy is not None:
+                raise ControlError("CONTROL_REQUEST_INVALID")
+            if data.get("replace_address_from") and state.get("address") != data["replace_address_from"]:
+                if state.get("address") == data.get("address") and state.get("collected_at"):
+                    return public(state)
+                return {"error": "ENDPOINT_CHANGED", "status": state["status"]}
+            replacing = bool(data.get("replace_address_from") and data.get("address") != state.get("address"))
             data, error = _prepare_connection(state, data)
             if error is not None:
                 return error
@@ -264,4 +291,4 @@ def handle(store, lock_path, payload, *, scheduled_policy=None):
             return {"error": "NOT_CONNECTED"}
         if operation == "schedule":
             return _set_schedule(path, state, data)
-        return _collect(store, path, state, (vm, operation, data), policy)
+        return _collect(store, path, state, (vm, operation, data), policy, replacing=replacing)
