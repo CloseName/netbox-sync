@@ -1,7 +1,7 @@
 import {LifecycleResolution} from '../components/LifecycleResolution';
 import {RunReconciliation} from '../components/RunReconciliation';
 import {TeamEditor} from '../components/SourceTeams';
-import {usePermission} from '../AuthGate';
+import {usePermission, usePrincipal} from '../AuthGate';
 import {SourceMappingEditor} from '../components/SourceMappingEditor';
 import {SourceNameEditor} from '../components/SourceNameEditor';
 import {useLanguage} from "../ui/language";
@@ -536,6 +536,7 @@ function SourceConfiguration({
   source: Source;
   scheduleLink: string;
 }) {
+  const showEmpty = usePrincipal()?.role === "admin";
   const groups = [
     [
       "Identity",
@@ -573,13 +574,17 @@ function SourceConfiguration({
       [["Certificate verification", s.verify_ssl ? tr("Enabled") : tr("Disabled")]],
     ],
   ] as const;
+  const visibleGroups = groups.map(([title, fields]) => ({
+    title,
+    fields: fields.filter(([, value]) => showEmpty || (value != null && String(value).trim() !== "")),
+  })).filter(group => group.fields.length > 0);
   return (
     <>
       <h2>{tr("Configuration")}{" "}</h2>
       <p className="muted">
         {tr("Read-only source configuration. Credentials and stable identity are protected.")}{" "}</p><p>{tr('Changing an existing connection address or credential is not yet supported in the web interface. Do not remove and recreate a source to rotate credentials.')}</p>
       <div className="source-panels">
-        {groups.map(([title, fields]) => (
+        {visibleGroups.map(({title, fields}) => (
           <section className="source-panel" key={tr(title)}>
             <h3>{tr(title)}</h3>
             <dl className="source-facts">
