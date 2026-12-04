@@ -157,6 +157,15 @@ def execute_esxi_runtime(nb_api, hosts, config, *, confirmed=False, before_write
             replace(host, interfaces=[], management_ip=None) for host in hosts if host.source_id in host_ids
         )
 
+        from .host_registration import legacy_anchor
+
+        verified_uuid = legacy_anchor(config.settings)
+        retained_hosts = tuple(
+            host
+            for host in hosts
+            if host.source_id == verified_uuid and host.source_id in network_host_ids and host.source_id not in host_ids
+        )
+
     def stages(api, *, deferred_names=None):
         for identifier, body in replacements:
             if isinstance(api, PlanningNetBox):
@@ -173,6 +182,19 @@ def execute_esxi_runtime(nb_api, hosts, config, *, confirmed=False, before_write
             return measured_phase(name if isinstance(api, PlanningNetBox) else name.replace("simulation_", "apply_", 1))
 
         with phase("simulation_host_metadata"):
+            if retained_hosts:
+                from .netbox_metadata import build_device_custom_fields, find_sync_identity_matches
+
+                devices = list(api.dcim.devices.all())
+                for host in retained_hosts:
+                    matches = find_sync_identity_matches(devices, host)
+                    if len(matches) != 1:
+                        raise EsxiRuntimeError("Expected one verified legacy device for metadata refresh")
+                    device = matches[0]
+                    before = dict(getattr(device, "custom_fields", None) or {})
+                    fields = build_device_custom_fields(host, before)
+                    if fields != before:
+                        device.update({"custom_fields": fields})
             if metadata_hosts:
                 apply_hosts(api, metadata_hosts, config.target, confirmed=True, host_networking=False)
         with phase("simulation_host_network"):
