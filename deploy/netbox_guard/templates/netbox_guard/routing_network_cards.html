@@ -6,6 +6,8 @@
       <div class="col-6 col-lg-2"><div class="small text-muted">VLAN</div>{% if network.vlan != None %}{% if network.native_href %}<a href="{{ network.native_href }}">{{ network.vlan }}</a>{% else %}{{ network.vlan }}{% endif %}{% else %}—{% endif %}</div>
       <div class="col-6 col-lg-4"><div class="small text-muted">Площадка</div><span style="overflow-wrap:anywhere">{{ network.zone|default:'Не указана' }}</span></div>
     </div>
+    {% if network.provider_id %}<div class="small text-muted text-break">UUID сети Selectel: {{ network.provider_id }}</div>{% endif %}
+    {% if network.project_id %}<div class="small text-muted text-break">ID проекта: {{ network.project_id }}</div>{% endif %}
     {% if network.retained %}<div class="small text-warning mt-2">Сохранено ранее</div>{% endif %}
   </div>
   {% include 'netbox_guard/routing_subnets.html' with subnets=network.subnets %}

@@ -91,3 +91,13 @@ def test_memory_units_and_route_tab_selection():
     assert 'resource=abc' in value['network_tab_url'] and 'q=10.160' in value['network_tab_url']
     tabs(value, {'q': '10.160', 'routing_tab': 'networks'})
     assert value['routing_tab'] == 'networks'
+
+
+def test_same_named_router_networks_keep_provider_identity_and_project():
+    browser = importlib.import_module(package.__name__ + '.routing_browser')
+    rows = [dict(key=key, kind='routing_network', sections={'networks': {'data': {
+        'name': 'LAN', 'id': key, 'project_id': project}}})
+        for key, project in [('network-a', 'project-a'), ('network-b', 'project-b')]]
+    networks = browser.context(rows, [], None, '', {})['networks']
+    assert [(n['provider_id'], n['project_id']) for n in networks] == [
+        ('network-a', 'project-a'), ('network-b', 'project-b')]

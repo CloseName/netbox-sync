@@ -26,6 +26,7 @@ def card(row):
     section = row['sections'][KINDS[row['kind']]]
     result = dict(key=row['key'], name=value.get('name') or value.get('cidr') or
                   ('VLAN ' + str(value['vlan']) if value.get('vlan') is not None else 'Без названия'),
+                  provider_id=value.get('id'), project_id=value.get('project_id'),
                   href=row.get('detail_href'), native_href=row.get('native_href'), vlan=value.get('vlan'),
                   gateway_url=row.get('ip_links', {}).get(value.get('gateway')),
                   next_hop_url=row.get('ip_links', {}).get(value.get('next_hop')),
