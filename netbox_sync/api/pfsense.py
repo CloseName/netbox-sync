@@ -13,6 +13,7 @@ class Connect(BaseModel):
     model_config = ConfigDict(extra="forbid")
     address: str = Field(min_length=1, max_length=253)
     port: int = Field(default=443, ge=1, le=65535)
+    replace_address_from: str | None = Field(default=None, min_length=1, max_length=253)
     verify_tls: bool = True
     sync_enabled: bool = True
     interval_minutes: int = Field(default=60, ge=5, le=10080)

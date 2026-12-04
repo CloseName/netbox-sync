@@ -203,3 +203,35 @@ def test_legacy_confirmed_address_survives_failed_refresh(control):
     response = call()
     assert response["confirmed_address"] == "10.0.0.1"
     assert response["error_stage"] == "ssh" and response["ssh_port"] == 22
+
+
+@pytest.mark.parametrize("failure", [None, "SSH_HOST_KEY_CHANGED", "TLS_FAILED"])
+def test_address_replacement_commits_only_after_verified_collection(control, failure):
+    call, state, result, events = control
+    state.update(collected_at=90, owner="existing", sync_enabled=False)
+    original = deepcopy(state)
+    data = dict(address="fw.new.test", username="reader", password="fixture", policy_revision=1)
+    assert call("connect", data)["error"] == "ENDPOINT_CHANGED"
+    assert call("status")["confirmed_address"] == original["address"]
+    assert state == original
+    data["replace_address_from"] = original["address"]
+    assert call("connect", dict(data, verify_tls=False))["error"] == "ENDPOINT_CHANGED"
+    assert state == original
+    if failure:
+        result.update(error=failure)
+    reply = call("connect", data)
+    candidate = next(e[1]["state"] for e in events if isinstance(e, tuple) and e[0] == "child")
+    assert candidate["address"] == data["address"] and candidate["host_key"] == original["host_key"]
+    if failure:
+        assert reply["error"] == failure and state == original
+        result.pop("error")
+    else:
+        assert [e[0] for e in events if isinstance(e, tuple)] == ["child", "write"]
+        assert call("connect", data)["confirmed_address"] == data["address"]
+        assert state["key"] == original["key"] and state["owner"] == original["owner"]
+        assert state["sync_enabled"] is False
+    events.clear()
+    call()
+    child = next(e[1] for e in events if isinstance(e, tuple) and e[0] == "child")
+    assert child["vm_id"] == 7
+    assert child["state"]["address"] == (original["address"] if failure else data["address"])
