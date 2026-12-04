@@ -3,7 +3,8 @@ from copy import copy
 from django.utils.deprecation import MiddlewareMixin
 from django.urls import reverse
 from urllib.parse import urlencode
-from netbox.ui.panels import Panel
+from netbox.ui.attrs import PLACEHOLDER_HTML
+from netbox.ui.panels import ObjectAttributesPanel, Panel
 from ipam.models import IPAddress
 from .provider_card_display import panel as provider_panel
 from .hardware_display import panel as hardware_panel
@@ -46,15 +47,19 @@ class InventoryLayout(MiddlewareMixin):
         if match and match.view_name == 'search':
             from .search_views import InventorySearchView
             return InventorySearchView.as_view()(request, *callback_args, **callback_kwargs)
-        if not match or match.view_name not in ('dcim:device', 'virtualization:virtualmachine'):
+        if not match or match.app_name not in ('dcim', 'ipam', 'virtualization'):
+            return None
+        card = match.view_name in ('dcim:device', 'virtualization:virtualmachine')
+        if not card and request.user.is_superuser:
             return None
         view_class = getattr(callback, 'view_class', None)
         original = getattr(view_class, 'layout', None)
-        if original is None:
+        if original is None or not hasattr(original, 'rows'):
             return None
         # ObjectView uses django.shortcuts.render(), not TemplateResponse.
         # A request-local subclass preserves dispatch/permissions and the shared layout.
-        layout = inventory_layout(original, match.view_name == 'dcim:device')
+        layout = inventory_layout(original, match.view_name == 'dcim:device',
+                                  hide_empty=not request.user.is_superuser, add_cards=card)
         adapted = type('InventoryView', (view_class,), {'layout': layout})
         return adapted.as_view(**getattr(callback, 'view_initkwargs', {}))(
             request, *callback_args, **callback_kwargs)
@@ -64,11 +69,25 @@ class InventoryLayout(MiddlewareMixin):
         match = request.resolver_match
         if context and match and match.view_name in ('dcim:device', 'virtualization:virtualmachine'):
             if context.get('layout') is not None:
-                context['layout'] = inventory_layout(context['layout'], match.view_name == 'dcim:device')
+                context['layout'] = inventory_layout(context['layout'], match.view_name == 'dcim:device',
+                                                     hide_empty=not request.user.is_superuser)
         return response
 
 
-def inventory_layout(original, device):
+def populated_panel(panel):
+    """Filter NetBox's own empty-value marker after permission-aware formatting."""
+    result = copy(panel)
+    def get_context(context):
+        data = panel.get_context(context)
+        return {**data, 'attrs': [row for row in data['attrs']
+                                  if row['value'] is not None and row['value'] != ''
+                                  and row['value'] != PLACEHOLDER_HTML]}
+    result.get_context = get_context
+    result.should_render = lambda context: bool(context['attrs']) and panel.should_render(context)
+    return result
+
+
+def inventory_layout(original, device, *, hide_empty=False, add_cards=True):
     layout = copy(original)
     layout.rows = [copy(row) for row in original.rows]
     for row in layout.rows:
@@ -78,9 +97,9 @@ def inventory_layout(original, device):
             for panel in column.panels:
                 if isinstance(panel, (AddressesPanel, HardwarePanel)):
                     continue
-                panels.append(panel)
+                panels.append(populated_panel(panel) if hide_empty and isinstance(panel, ObjectAttributesPanel) else panel)
                 anchor = 'DeviceManagementPanel' if device else 'VirtualMachinePanel'
-                if panel.__class__.__name__ == anchor:
+                if add_cards and panel.__class__.__name__ == anchor:
                     panels.append(AddressesPanel())
                     if device:
                         panels.append(HardwarePanel())
