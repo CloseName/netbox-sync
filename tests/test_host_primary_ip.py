@@ -66,18 +66,37 @@ def test_ambiguous_or_unproven_endpoint_never_assigned(fake_netbox, mode):
     assert fake_netbox.mutations == []
 
 
-@pytest.mark.parametrize('mode', ['manual_primary','foreign_ip','different_prefix','foreign_interface'])
+@pytest.mark.parametrize('mode', ['foreign_ip','different_prefix','foreign_interface'])
 def test_conflicts_block_entire_runtime_before_writes(fake_netbox, mode):
     hosts,config=prepared(fake_netbox)
     device=fake_netbox.dcim.devices.all()[0]
-    if mode == 'manual_primary': device.primary_ip4=998
-    elif mode == 'foreign_interface':
+    if mode == 'foreign_interface':
         fake_netbox.dcim.interfaces.add(id=44,device=device.id,name='vmk0',custom_fields={})
     else:
         fake_netbox.ipam.ip_addresses.add(id=77,address='198.51.100.10/'+('24' if mode=='different_prefix' else '25'),
             assigned_object_type='dcim.interface',assigned_object_id=999,vrf=None)
     with pytest.raises(ValueError): execute_esxi_runtime(fake_netbox,hosts,config,confirmed=True)
     assert fake_netbox.mutations == []
+
+
+def test_endpoint_change_preserves_old_management_ip(fake_netbox):
+    hosts, config = prepared(fake_netbox)
+    execute_esxi_runtime(fake_netbox, hosts, config, confirmed=True)
+    device = fake_netbox.dcim.devices.all()[0]
+    old = fake_netbox.ipam.ip_addresses.get(id=device.primary_ip4)
+    hosts[0].esxi_host_network['vmkernel'][1]['ipv4'] = '198.51.100.11'
+    config = replace(config, address='198.51.100.11')
+    select_endpoint(hosts, config)
+    fake_netbox.clear_mutations()
+    assert build_runtime_plan(fake_netbox, hosts, config).apply_allowed
+    assert not fake_netbox.mutations
+    execute_esxi_runtime(fake_netbox, hosts, config, confirmed=True)
+    current = fake_netbox.ipam.ip_addresses.get(id=device.primary_ip4)
+    assert current.address == '198.51.100.11/25'
+    assert fake_netbox.ipam.ip_addresses.get(id=old.id).assigned_object_id == current.assigned_object_id
+    fake_netbox.clear_mutations()
+    execute_esxi_runtime(fake_netbox, hosts, config, confirmed=True)
+    assert not fake_netbox.mutations
 
 
 def test_proxmox_endpoint_overrides_cluster_transport_address(fake_netbox):

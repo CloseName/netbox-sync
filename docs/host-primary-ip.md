@@ -16,7 +16,8 @@ interface. The connection endpoint takes precedence over a cluster transport IP
 when it matches a discovered node interface.
 
 ESXi refuses ambiguous or foreign interface/IP assignments, conflicting prefixes
-or VRFs, and a different existing Primary IPv4. These conflicts fail the read-only
+or VRFs. A verified endpoint replaces a different Primary IPv4 on the same host;
+the previous IP record and its assignment are retained. These conflicts fail the read-only
 planning pass before writes. Repeated application does not create duplicates.
 No discovery result grants ownership of pre-existing NetBox objects.
 

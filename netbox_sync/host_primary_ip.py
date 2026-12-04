@@ -84,7 +84,7 @@ def object_id(value):
 
 
 def apply_esxi_primary(api, hosts):
-    """Create only the proven VMkernel interface/IP; preserve manual primaries."""
+    """Create only the proven VMkernel interface/IP; prefer the verified source endpoint."""
     for host in hosts:
         wanted = host.connection_management
         if not wanted:
@@ -131,8 +131,6 @@ def _management_target(api, host, wanted):
         ):
             raise HostPrimaryIPConflict("Management IP already exists with a different assignment or prefix")
     primary = object_id(device.serialize().get("primary_ip4"))
-    if primary is not None and (ip is None or primary != ip.id):
-        raise HostPrimaryIPConflict("Existing primary IPv4 requires operator review; not overwritten")
     return _PrimaryTarget(device, nic, ip, address, identity, primary)
 
 

@@ -39,7 +39,7 @@ Issues = "https://github.com/CloseName/netbox-sync/issues"
 Changelog = "https://github.com/CloseName/netbox-sync/blob/main/Changelog.md"
 
 [project.optional-dependencies]
-web = ["fastapi>=0.115,<1", "pydantic>=2.10,<3", "uvicorn>=0.34,<1"]
+web = ["fastapi==0.141.1", "pydantic>=2.10,<3", "uvicorn>=0.34,<1"]
 
 [project.scripts]
 netbox-sync = "netbox_sync:main"
