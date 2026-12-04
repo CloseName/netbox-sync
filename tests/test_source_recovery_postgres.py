@@ -197,3 +197,36 @@ def test_three_retained_identity_records_are_reviewable_without_releasing_reserv
     after=Recovery(store).records(config.source_instance)
     assert [r['state'] for r in after['sources']].count('REGISTERED')==1
     assert len(after['sources'])==3
+
+
+def test_restored_source_updates_same_device_preserving_provider_and_notes(setup, fake_netbox):
+    from netbox_sync.esxi_runtime import execute_esxi_runtime
+    from netbox_sync.netbox_metadata import build_device_custom_fields
+    from tests.test_esxi_runtime import _setup
+
+    store, registry, config, revision, _ = setup
+    hosts, _, _ = _setup(fake_netbox, review=False)
+    host = hosts[0]
+    host.source_id = ANCHOR
+    device = fake_netbox.dcim.devices.all()[0]
+    retained_id = device.id
+    retained = {'selectel_refs': [{'account': 'fixture'}], 'operator_note': 'keep'}
+    device.custom_fields = build_device_custom_fields(host, retained)
+    proof = assess(config.source_instance, ANCHOR, 1, 3,
+                   {'id': 3, 'scope_type': 'dcim.site', 'scope_id': 1},
+                   [{'id': retained_id, 'cluster': 3, 'custom_fields': device.custom_fields}],
+                   [], require_host=True)
+    assert proof['blockers'] == []
+    operation = uuid4()
+    recovery = Recovery(store)
+    recovery.prepare(config.source_instance, operation, 'admin', revision, proof)
+    recovery.begin_credentials(config.source_instance, operation, 'admin')
+    metadata = {'username': 'fixture', 'address': config.address, 'verify_ssl': True, 'port': 443}
+    recovery.complete(config.source_instance, operation, 'admin', proof, metadata, lambda *args: True)
+    restored = registry.get_by_source_instance(config.source_instance).config
+    host.hypervisor_version = 'updated fixture version'
+    execute_esxi_runtime(fake_netbox, hosts, restored, confirmed=True)
+    assert [record.id for record in fake_netbox.dcim.devices.all()] == [retained_id]
+    fields = fake_netbox.dcim.devices.get(id=retained_id).custom_fields
+    assert fields['hypervisor_version'] == host.hypervisor_version
+    assert all(fields[key] == value for key, value in retained.items())
