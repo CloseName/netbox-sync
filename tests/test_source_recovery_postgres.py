@@ -22,10 +22,14 @@ def host_uuid_variant(request, monkeypatch):
     monkeypatch.setattr(__import__(__name__, fromlist=['ANCHOR']), 'ANCHOR', request.param)
 
 @pytest.fixture
-def setup(migration_database):
+def setup(migration_database, request):
     registry,engine=migration_database;_upgrade(registry,engine)
     config=replace(_config(),settings={'onboarding_mapping':{'hosts':[{'id':ANCHOR,'name':'Host'}],
         'references':{'site':{'id':1},'cluster':{'id':3}}}})
+    if getattr(request, 'param', None) == 'verified_legacy':
+        config = replace(config, settings={'provider_identity': {
+            'version': 1, 'provider': 'esxi', 'hardware_uuid': ANCHOR,
+            'verification_id': str(uuid4()), 'site_id': 1, 'cluster_id': 3}})
     registry.create_source(config)
     gate=Lock()
     @contextmanager
@@ -199,6 +203,7 @@ def test_three_retained_identity_records_are_reviewable_without_releasing_reserv
     assert len(after['sources'])==3
 
 
+@pytest.mark.parametrize('setup', ['verified_legacy'], indirect=True)
 def test_restored_source_updates_same_device_preserving_provider_and_notes(setup, fake_netbox):
     from netbox_sync.esxi_runtime import execute_esxi_runtime
     from netbox_sync.netbox_metadata import build_device_custom_fields
