@@ -134,6 +134,9 @@ def _match_preview_interfaces(configured, runtime, targets):
         seen_ids.add(selected["id"])
         seen_devices.add(device)
         live = runtime.get(device)
+        # OpenVPN TUN devices have no guest Ethernet adapter to bind in NetBox.
+        if live and live["mac"] is None and live.get("openvpn_tun") and re.fullmatch(r"ovpn[sc][0-9]+", device):
+            continue
         matches = targets.get(live["mac"], []) if live else []
         if live is None:
             state = "RUNTIME_MISSING"
@@ -155,7 +158,9 @@ def _match_preview_interfaces(configured, runtime, targets):
                 "status": state,
             }
         )
-    return rows, issues, seen_devices
+    if not rows:
+        fail()
+    return rows, issues, {row["configuration"]["device"] for row in rows}
 
 
 def _preview_vlans(vlans):
@@ -178,6 +183,8 @@ def _runtime_detail(current, line):
         if len(fields) != 2 or current["mac"] is not None:
             fail()
         current["mac"] = mac(fields[1])
+    elif fields[0] == "groups:" and {"tun", "openvpn"}.issubset(fields[1:]):
+        current["openvpn_tun"] = True
     elif fields[0] in ("inet", "inet6"):
         _runtime_address(current, fields)
     elif fields[0] == "status:":
