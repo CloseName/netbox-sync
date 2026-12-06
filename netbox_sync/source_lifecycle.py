@@ -186,6 +186,7 @@ class LifecycleStore:
             return {
                 "source_instance": source,
                 "display_name": row["name"],
+                "note": (row.get("settings") or {}).get("operator_note", ""),
                 "retirement": retirement,
                 "removal_blocker": (
                     "SOURCE_RETIREMENT_PENDING"
@@ -239,10 +240,19 @@ class LifecycleStore:
             or any(ord(char) < 32 or ord(char) == 127 for char in name)
         ):
             raise LifecycleError("REQUEST_INVALID")
+        return self._edit_metadata(source, expected_revision, name=name)
+
+    def save_note(self, source, expected_revision, note):
+        """Only update the note; empty text clears it."""
+        if not isinstance(note, str) or len(note) > 1000 or any(ord(c) < 32 and c not in "\n\r\t" for c in note):
+            raise LifecycleError("REQUEST_INVALID")
+        return self._edit_metadata(source, expected_revision, note=note.strip())
+
+    def _edit_metadata(self, source, expected_revision, *, name=None, note=None):
         with self.lock(self.lock_path):
             with self.connect() as connection, source_gate(connection, self.schema, source):
                 row = connection.execute(
-                    sql.SQL("SELECT * FROM {} WHERE source_instance=%s").format(self.table("sources")), (source,)
+                    sql.SQL("SELECT * FROM {} WHERE source_instance=%s FOR UPDATE").format(self.table("sources")), (source,)
                 ).fetchone()
                 if (
                     not row
@@ -263,10 +273,23 @@ class LifecycleStore:
                     (source,),
                 ).fetchone():
                     raise LifecycleError("SOURCE_OPERATION_ACTIVE")
-                connection.execute(
-                    sql.SQL("UPDATE {} SET name=%s WHERE source_instance=%s").format(self.table("sources")),
-                    (name, source),
-                )
+                if name is not None:
+                    connection.execute(
+                        sql.SQL("UPDATE {} SET name=%s WHERE source_instance=%s").format(self.table("sources")),
+                        (name, source),
+                    )
+                else:
+                    from psycopg.types.json import Jsonb
+
+                    settings = dict(row["settings"] or {})
+                    if note:
+                        settings["operator_note"] = note
+                    else:
+                        settings.pop("operator_note", None)
+                    connection.execute(
+                        sql.SQL("UPDATE {} SET settings=%s WHERE source_instance=%s").format(self.table("sources")),
+                        (Jsonb(settings), source),
+                    )
         return self.read(source)
 
     def remove(self, source, expected_revision, confirmed_source, remove_credentials, cleanup):
