@@ -78,19 +78,41 @@ def install_onboarding_routes(
             if not settings.probe_socket:
                 raise AuthError("AUTH_UNAVAILABLE")
             auth_client.call("authorize", session=session, permission="source.register", audit=True)
+            from ..hypervisor_account import managed_source
+            from ..host_registration import esxi_anchor
+
             managed = new_source(request.source_type, settings.source_namespace)
             managed = managed[:-20] + "svc-" + managed[-16:]
+            operation = {"action": "create", "source": managed}
+            if request.source_type == "esxi":
+                if recovery_meta:
+                    if not managed_source(request.recovery_source) or not recovery_meta["host_uuid"]:
+                        raise LifecycleRequestError("SOURCE_RECOVERY_IDENTITY_REVIEW")
+                    managed = request.recovery_source
+                    operation.update(source=managed, anchor=recovery_meta["host_uuid"])
+                else:
+                    observed = remote_test_authorized(
+                        settings.probe_socket, request.credentials(), session, policy["revision"], preview=True
+                    )
+                    onboarding_service.check_provider_identity(request.credentials(), observed)
+                    operation["anchor"] = esxi_anchor(observed)
             result = remote_test_authorized(
                 settings.probe_socket,
                 request.credentials(),
                 session,
                 policy["revision"],
                 preview=True,
-                account={"action": "create", "source": managed},
+                account=operation,
             )
             collector = PendingCredentials(**result["collector"])
             preview = result["inventory"]
-            token = onboarding_service.accept_checked_credentials(collector, preview)
+            if collector.managed_source != managed:
+                raise AuthError("AUTH_UNAVAILABLE")
+            token = (
+                onboarding_service.accept_recovery_credentials(collector, preview, managed, operation["anchor"])
+                if recovery_meta
+                else onboarding_service.accept_checked_credentials(collector, preview)
+            )
         elif settings.probe_socket:
             preview = remote_test_authorized(
                 settings.probe_socket,

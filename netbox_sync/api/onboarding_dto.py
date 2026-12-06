@@ -52,13 +52,7 @@ class ConnectionRequest(PublicModel):
         if self.admin_mode:
             from ..hypervisor_account import login
 
-            if (
-                self.token_id
-                or not self.verify_ssl
-                or self.registration_resume
-                or self.recovery_source
-                or not self.preview
-            ):
+            if self.token_id or not self.verify_ssl or self.registration_resume or not self.preview:
                 raise ValueError("Invalid managed onboarding")
             login(self.source_type, self.admin_mode, values[0], self.realm)
         elif self.source_type == "proxmox":

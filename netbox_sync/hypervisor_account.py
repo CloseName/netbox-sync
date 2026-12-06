@@ -71,7 +71,8 @@ def pve_account(call, marker, remove):
     call("POST", "/access/users", userid=PVE_USER, comment=marker, enable=1)
     try:
         call("PUT", "/access/acl", path="/", users=PVE_USER, roles="PVEAuditor", propagate=1)
-        token = call("POST", path + "/token/inventory", privsep=0, comment=marker)
+        token = call("POST", path + "/token/inventory", privsep=1, comment=marker)
+        call("PUT", "/access/acl", path="/", tokens=PVE_USER + "!inventory", roles="PVEAuditor", propagate=1)
         return token["value"]
     except Exception:
         call("DELETE", path)
@@ -94,7 +95,7 @@ def esxi_account(content, marker, remove):
         return None
     if remove:
         return None
-    roles = [role for role in content.authorizationManager.roleList if role.system and role.roleId == -2]
+    roles = [role for role in content.authorizationManager.roleList if role.system and role.name == "ReadOnly"]
     if len(roles) != 1:
         raise PermissionError()
     password = "Aa7!" + secrets.token_urlsafe(24)
@@ -123,7 +124,16 @@ def change_account(admin, host, context, operation):
         secret = pve_account(pve_session(admin, host, context), marker, remove)
         username, token = PVE_USER, "inventory"
     else:
-        secret = probe_esxi(admin, host, context, account_action=lambda content: esxi_account(content, marker, remove))
+
+        def checked_esxi(content):
+            from .host_registration import esxi_anchor
+            from .source_preview import esxi
+
+            if not remove and esxi_anchor(esxi(content)) != operation.get("anchor"):
+                raise PermissionError()
+            return esxi_account(content, marker, remove)
+
+        secret = probe_esxi(admin, host, context, account_action=checked_esxi)
         username, token = ESXI_USER, ""
     if remove:
         return None

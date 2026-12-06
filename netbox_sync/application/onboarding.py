@@ -186,8 +186,9 @@ class SourceOnboardingService:
         tester(credentials)
         return self._pending.issue(credentials)
 
-    def accept_checked_credentials(self, credentials, preview=None):
-        """Retain credentials only after the trusted probe transport succeeded."""
+    def check_provider_identity(self, credentials, preview):
+        """Check existing host reservations before creating a collector."""
+
         check = getattr(self._registry, "check_provider_identity", None)
         if check is not None:
             if credentials.source_type == "esxi" and (not preview or preview.get("provider") != "esxi"):
@@ -195,6 +196,10 @@ class SourceOnboardingService:
 
                 raise HostRegistrationConflict("HOST_IDENTITY_UNAVAILABLE")
             check(preview)
+
+    def accept_checked_credentials(self, credentials, preview=None):
+        """Retain credentials only after the trusted probe transport succeeded."""
+        self.check_provider_identity(credentials, preview)
         return self._pending.issue(credentials, preview)
 
     def accept_registration_resume(self, credentials, preview, source, operation, actor):

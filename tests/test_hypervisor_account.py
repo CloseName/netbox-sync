@@ -49,9 +49,12 @@ def test_wrong_realm_and_unverified_tls_rejected():
 
 
 def test_pve_role_and_token():
-    call = Mock(side_effect=[{"version": "9.1"}, [], None, None, {"value": "sample-token"}])
+    call = Mock(side_effect=[{"version": "9.1"}, [], None, None, {"value": "sample-token"}, None])
     assert pve_account(call, "owner", False) == "sample-token"
     assert call.call_args_list[3].kwargs == dict(path="/", users="netbox-sync@pve", roles="PVEAuditor", propagate=1)
+    assert call.call_args_list[4].kwargs["privsep"] == 1
+    assert call.call_args_list[5].kwargs["tokens"] == "netbox-sync@pve!inventory"
+    assert call.call_args_list[5].kwargs["roles"] == "PVEAuditor"
     assert call.call_args_list[4].args == ("POST", "/access/users/netbox-sync@pve/token/inventory")
 
 
@@ -70,7 +73,7 @@ def test_esxi_read_only_and_owner():
     pytest.importorskip("pyVmomi")
     content = Mock(about=Record(apiType="HostAgent", version="6.5"))
     content.userDirectory.RetrieveUserGroups.return_value = []
-    content.authorizationManager.roleList = [Record(system=True, roleId=-2)]
+    content.authorizationManager.roleList = [Record(system=True, roleId=-2, name="ReadOnly")]
     assert esxi_account(content, "owner", False)
     permission = content.authorizationManager.SetEntityPermissions.call_args.kwargs["permission"][0]
     assert permission.principal == "netbox-sync" and permission.roleId == -2 and permission.propagate
@@ -98,3 +101,49 @@ def test_unreachable_removal(monkeypatch):
     access = dict(mode="local", realm="", username="alice", password="sample", session="test", revision=1)
     assert revoke(row, access) == "HYPERVISOR_UNAVAILABLE"
     assert probe.call_args.kwargs["account"] == {"action": "remove", "source": row["source_instance"]}
+
+
+def test_unreachable_only_pauses_schedule_before_dispatch(monkeypatch):
+    from contextlib import nullcontext
+    from netbox_sync.retirement_journal import RetirementJournal
+    from psycopg import sql
+
+    source = "esxi-svc-0123456789abcdef"
+    connection = Mock()
+    connection.execute.return_value.fetchall.return_value = []
+    store = Mock(schema="test")
+    store.connect.return_value = nullcontext(connection)
+    store.table.side_effect = lambda name: sql.Identifier(name)
+    journal = RetirementJournal(store)
+    monkeypatch.setattr("netbox_sync.retirement_journal.source_gate", lambda *a, **kw: nullcontext())
+    monkeypatch.setattr("netbox_sync.hypervisor_account.revoke", lambda row, access: "HYPERVISOR_UNAVAILABLE")
+    record = dict(
+        state="READY",
+        revision="test",
+        plan=dict(removal_generation=2, remote=dict(digest="review", manifest={"format": 2})),
+    )
+    monkeypatch.setattr(journal, "_record", lambda *a: record)
+    monkeypatch.setattr(journal, "_guard", lambda *a, **kw: ({"name": "lab"}, 1, 2))
+    result, dispatch = journal.begin(source, "op", "actor", "review", "lab", True, account_access={"mode": "local"})
+    assert not dispatch and result["safe_code"] == "HYPERVISOR_UNAVAILABLE"
+    writes = [
+        args.args[0].as_string()
+        for args in connection.execute.call_args_list
+        if args.args[0].as_string().startswith("UPDATE")
+    ]
+    assert writes == ['UPDATE "sources" SET sync_enabled=false WHERE source_instance=%s']
+
+
+def test_managed_receipt_cannot_register_another_source():
+    from netbox_sync.application.onboarding import PendingCredentials, EphemeralOnboardingStore
+
+    store = EphemeralOnboardingStore()
+    creds = PendingCredentials(
+        "esxi", "lab.example.org", True, "netbox-sync", "", "test", 443, "esxi-svc-0123456789abcdef"
+    )
+    token = store.issue(creds)
+    try:
+        with pytest.raises(OnboardingError):
+            store.check_binding(Record(onboarding_token=token, source_instance="another"))
+    finally:
+        store.discard(token)

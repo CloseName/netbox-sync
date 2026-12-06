@@ -244,8 +244,14 @@ export function AddSourcePage() {
         </p>
       )}
       {canRecover&&removedSource&&existingSource&&type==='esxi'&&<SourceRecovery key={existingSource+':'+recoveryGeneration} source={existingSource}
-        readCredentials={()=>{if(managed)return null;const form=sourceForm.current;if(!form||!validation.validate(form))return null;
-          const data=new FormData(form);return {source_type:'esxi',...connection,username:String(data.get('username')),secret:String(data.get('secret'))};}}
+        readCredentials={()=>{const form=sourceForm.current;if(!form||!validation.validate(form))return null;
+          const data=new FormData(form);
+          if(managed){
+            const input=form.elements.namedItem('secret') as HTMLInputElement;
+            input.value='';setHasSecret(false);
+          }
+          return {source_type:'esxi',...connection,username:String(data.get('username')),secret:String(data.get('secret')),
+            ...(access==='existing'?{}:{admin_mode:access,realm:String(data.get('realm')??'')})};}}
         clearSecret={()=>{const input=sourceForm.current?.elements.namedItem('secret') as HTMLInputElement|null;if(input)input.value='';setHasSecret(false);setShowSecret(false);}}
         busyChanged={value=>{setBusyAction('recovery');setBusy(value);}}
         done={source=>{setRestored(true);setCreated(source);}}/>}
