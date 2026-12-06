@@ -38,6 +38,27 @@ def test_endpoint_not_first_vmknic_and_idempotent_native_assignment(fake_netbox)
     assert fake_netbox.mutations == []
 
 
+@pytest.mark.parametrize("prefix", [25, 32])
+def test_reuse_same_host_selectel_allocation(fake_netbox, prefix):
+    hosts, config = prepared(fake_netbox)
+    device = fake_netbox.dcim.devices.all()[0]
+    fake_netbox.dcim.interfaces.add(id=44, device=device.id, name="Selectel allocations", type="virtual")
+    fake_netbox.ipam.ip_addresses.add(
+        id=77, address=f"198.51.100.10/{prefix}", assigned_object_type="dcim.interface",
+        assigned_object_id=44, vrf=None, description="preserve",
+    )
+    before = deepcopy(fake_netbox.ipam.ip_addresses.get(id=77).serialize())
+    fake_netbox.clear_mutations()
+    assert build_runtime_plan(fake_netbox, hosts, config).apply_allowed
+    assert not fake_netbox.mutations
+    execute_esxi_runtime(fake_netbox, hosts, config, confirmed=True)
+    assert device.primary_ip4 == 77
+    assert fake_netbox.ipam.ip_addresses.get(id=77).serialize() == before
+    fake_netbox.clear_mutations()
+    apply_esxi_primary(fake_netbox, hosts)
+    assert not fake_netbox.mutations
+
+
 def test_dns_address_recorded_on_native_ip(fake_netbox):
     hosts, config = prepared(fake_netbox)
     hosts[0].connection_management = None

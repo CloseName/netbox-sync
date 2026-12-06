@@ -102,11 +102,8 @@ def _management_target(api, host, wanted):
     identity = SourceIdentity(
         "v2", "esxi", host.source_instance, "host-nic", host.source_id + ":" + wanted["interface"]
     ).to_record()
-    interfaces = [
-        nic
-        for nic in api.dcim.interfaces.all()
-        if object_id(nic.serialize().get("device")) == device.id and nic.name == wanted["interface"]
-    ]
+    owned = [nic for nic in api.dcim.interfaces.all() if object_id(nic.serialize().get("device")) == device.id]
+    interfaces = [nic for nic in owned if nic.name == wanted["interface"]]
     if len(interfaces) > 1:
         raise HostPrimaryIPConflict("Ambiguous management interface")
     nic = interfaces[0] if interfaces else None
@@ -122,6 +119,20 @@ def _management_target(api, host, wanted):
     ip = matches[0] if matches else None
     if ip:
         data = ip.serialize()
+        assigned = object_id(data.get("assigned_object_id"))
+        allocation = next((item for item in owned if item.id == assigned), None)
+        # Guard records an allocation as /32 when Selectel does not provide a mask.
+        # Reuse the IP by ID without moving it or editing provider-owned fields.
+        if (
+            data.get("vrf") is None
+            and data.get("assigned_object_type") == "dcim.interface"
+            and allocation is not None
+            and allocation.name == "Selectel allocations"
+            and str(ip_interface(ip.address)) in {str(address), f"{address.ip}/32"}
+        ):
+            return _PrimaryTarget(
+                device, allocation, ip, address, identity, object_id(device.serialize().get("primary_ip4"))
+            )
         if (
             data.get("vrf") is not None
             or str(ip_interface(ip.address)) != str(address)
