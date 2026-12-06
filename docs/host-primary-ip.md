@@ -15,6 +15,11 @@ feeds the existing native interface/IP writer rather than creating a second
 interface. The connection endpoint takes precedence over a cluster transport IP
 when it matches a discovered node interface.
 
+For either hypervisor, an endpoint already assigned to the same matched device's
+Selectel allocations interface can become primary without moving the assignment.
+The unique global IP must have the observed prefix or the provider allocation /32.
+An allocation by itself never authorizes matching a device.
+
 ESXi refuses ambiguous or foreign interface/IP assignments, conflicting prefixes
 or VRFs. A verified endpoint replaces a different Primary IPv4 on the same host;
 the previous IP record and its assignment are retained. These conflicts fail the read-only

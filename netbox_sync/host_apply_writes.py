@@ -1,6 +1,7 @@
 """Apply checked host contexts after caller confirmation."""
 
 from typing import Any, Callable, NamedTuple
+from .host_primary_ip import proxmox_allocation
 
 
 class _HostTargets(NamedTuple):
@@ -141,6 +142,11 @@ def _write_addresses(nb_api, context, interfaces, operations, counts):
 
     for interface_name, address in context["addresses"]:
         interface = interfaces[interface_name]
+        allocation = proxmox_allocation(nb_api, context["host"], context["interfaces"], address)
+        if allocation is not None:
+            ip_objects[address] = allocation
+            counts["skipped"] += 1
+            continue
 
         matches = operations.find_ips(
             nb_api,
@@ -212,7 +218,10 @@ def _write_host(nb_api, context, targets, operations, counts):
     current_primary = operations.object_id(current_device.serialize().get("primary_ip4"))
     from .selectel_authority import primary_owned
 
-    if current_primary != primary_ip.id and not primary_owned(current_device):
+    verified = getattr(host, "connection_management", None)
+    if current_primary != primary_ip.id and (
+        (verified and verified["address"] == management_address) or not primary_owned(current_device)
+    ):
         current_device.update(
             {
                 "primary_ip4": primary_ip.id,
