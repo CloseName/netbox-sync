@@ -120,6 +120,7 @@ device_type = DeviceType.objects.create(manufacturer=manufacturer, model='cycle-
     slug='cycle-'+cycle_account)
 device_role = DeviceRole.objects.create(name='cycle-'+cycle_account, slug='cycle-'+cycle_account)
 chassis = Device.objects.create(name='existing-'+cycle_account, serial='CYCLE-'+cycle_account,
+    comments='Manual rack access note',
     site=site, device_type=device_type, role=device_role)
 original_device_id = chassis.pk
 retained_site_id = None
@@ -140,8 +141,11 @@ with override_settings(PLUGINS_CONFIG=config):
         if retained_site_id is None:
             retained_site_id = chassis.site_id
         assert chassis.site_id == retained_site_id
+        assert chassis.comments == 'Manual rack access note'
+        assert Device.objects.filter(serial=chassis.serial).count() == 1
         binding_ids = set(ProviderBinding.objects.filter(account=cycle_account).values_list('resource','object_id'))
         assert ('device', original_device_id) in binding_ids
+        assert ProviderBinding.objects.filter(account=cycle_account, resource='device', object_id=original_device_id).count() == 1
         cloud_id = next(pk for kind, pk in binding_ids if kind == 'vm')
         assert import_account(admin, payload)['replayed']
         doc['finished_at'] = timezone.now().isoformat()
@@ -164,6 +168,7 @@ with override_settings(PLUGINS_CONFIG=config):
             assert not model.objects.filter(account=cycle_account).exists(), model
         chassis.refresh_from_db()
         assert not any(k.startswith('selectel_') for k in chassis.custom_field_data)
+        assert chassis.comments == 'Manual rack access note'
         assert list(IPAddress.objects.order_by('pk').values()) == addresses
         if old_activate:
             try: execute(admin, cycle_account, 'activate', uuid4(), old_activate['fingerprint'])
