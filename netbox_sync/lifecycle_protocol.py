@@ -183,6 +183,7 @@ def _handle_retirement(lifecycle, retirement, source, request):
         )
     if request["action"] == "retirement_status" and set(request) == base:
         return retirement.status(source, request["operation_id"], actor)
+    access = request.pop("account_access", None)
     if request["action"] in {"retirement_execute", "retirement_resume"} and set(request) == base | {
         "digest",
         "confirmed_source",
@@ -196,6 +197,7 @@ def _handle_retirement(lifecycle, retirement, source, request):
             request["confirmed_source"],
             request["remove_credentials"],
             resume=request["action"] == "retirement_resume",
+            **({"account_access": access} if access is not None else {}),
         )
     raise LifecycleError("REQUEST_INVALID")
 

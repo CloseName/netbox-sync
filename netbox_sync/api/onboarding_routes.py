@@ -70,7 +70,28 @@ def install_onboarding_routes(
             recovery_meta = lifecycle_client.recovery(
                 "describe", request.recovery_source, actor_id=http.state.principal["principal_id"]
             )
-        if settings.probe_socket:
+        managed = None
+        if request.admin_mode:
+            from ..registration_namespace import new_source
+            from ..application.onboarding import PendingCredentials
+
+            if not settings.probe_socket:
+                raise AuthError("AUTH_UNAVAILABLE")
+            auth_client.call("authorize", session=session, permission="source.register", audit=True)
+            managed = new_source(request.source_type, settings.source_namespace)
+            managed = managed[:-20] + "svc-" + managed[-16:]
+            result = remote_test_authorized(
+                settings.probe_socket,
+                request.credentials(),
+                session,
+                policy["revision"],
+                preview=True,
+                account={"action": "create", "source": managed},
+            )
+            collector = PendingCredentials(**result["collector"])
+            preview = result["inventory"]
+            token = onboarding_service.accept_checked_credentials(collector, preview)
+        elif settings.probe_socket:
             preview = remote_test_authorized(
                 settings.probe_socket,
                 request.credentials(),
@@ -145,7 +166,7 @@ def install_onboarding_routes(
             suggested_source_instance=(
                 request.registration_resume.source_instance
                 if request.registration_resume
-                else new_source(request.source_type, settings.source_namespace)
+                else managed or new_source(request.source_type, settings.source_namespace)
             ),
         )
 

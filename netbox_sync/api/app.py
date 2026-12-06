@@ -121,7 +121,7 @@ def create_app(
     lifecycle_client = LifecycleClient(settings.lifecycle_socket)
     from .source_retirement import routes as retirement_routes
 
-    app.include_router(retirement_routes(lifecycle_client))
+    app.include_router(retirement_routes(lifecycle_client, auth_client))
     from .legacy_admission import routes as legacy_routes
 
     app.include_router(legacy_routes(settings, auth_client, lifecycle_client))

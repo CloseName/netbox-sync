@@ -27,6 +27,7 @@ CODES = frozenset(
 def handle(payload):
     """Authorize a session-bound probe before running a bounded provider connection test."""
 
+    account = payload.pop("account", None)
     destination_only = payload.pop("destination_only", False)
     if type(destination_only) is not bool:
         raise ControlError("CONTROL_REQUEST_INVALID")
@@ -36,9 +37,13 @@ def handle(payload):
     if set(payload) == {"credentials", "session", "revision"}:
         from .api.auth import AuthClient
 
-        policy = AuthClient("/run/netbox-sync-auth/worker.sock").call(
-            "probe.authorize", session=payload["session"], revision=payload["revision"]
-        )
+        auth = AuthClient("/run/netbox-sync-auth/worker.sock")
+        if account is not None:
+            if not preview or destination_only or account.get("action") not in ("create", "remove"):
+                raise ControlError("CONTROL_REQUEST_INVALID")
+            permission = "source.register" if account["action"] == "create" else "source.remove"
+            auth.call("authorize", session=payload["session"], permission=permission, audit=True)
+        policy = auth.call("probe.authorize", session=payload["session"], revision=payload["revision"])
         payload = {"credentials": payload["credentials"], "policy": policy["effective"]}
     else:
         # No unauthenticated policy-bearing RPC in the production handler.
@@ -54,6 +59,7 @@ def handle(payload):
             credentials,
             policy,
             child_uid=10001,
+            **({"account": account} if account else {}),
             **({"preview": True} if preview else {}),
             **({"destination_only": True} if destination_only else {}),
         )
@@ -82,7 +88,7 @@ def remote_test(path, credentials, policy):
     raise OnboardingError(code)
 
 
-def remote_test_authorized(path, credentials, session, revision, preview=False, destination_only=False):
+def remote_test_authorized(path, credentials, session, revision, preview=False, destination_only=False, account=None):
     """Request a session-authorized probe, preserving known auth and onboarding failure codes."""
 
     from .auth_policy import AuthError, CODES as AUTH_CODES
@@ -94,6 +100,7 @@ def remote_test_authorized(path, credentials, session, revision, preview=False, 
                 "credentials": asdict(credentials),
                 "session": session,
                 "revision": revision,
+                **({"account": account} if account else {}),
                 **({"preview": True} if preview else {}),
                 **({"destination_only": True} if destination_only else {}),
             },
@@ -117,4 +124,4 @@ def remote_test_authorized(path, credentials, session, revision, preview=False, 
 if __name__ == "__main__":
     # Serial processing bounds concurrent children; request/read and probe deadlines
     # are enforced independently. SO_PEERCRED allows only the API UID.
-    serve("/run/netbox-sync-probe/worker.sock", handle, allowed_uid=10001)
+    serve("/run/netbox-sync-probe/worker.sock", handle, allowed_uid=10001, additional_uids=(0,))

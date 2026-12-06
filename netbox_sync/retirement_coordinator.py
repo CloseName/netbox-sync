@@ -200,7 +200,18 @@ class RetirementCoordinator:
             )
             return self.public(record)
 
-    def execute(self, source, operation, actor, digest, confirmed_source, remove_credentials, *, resume=False):
+    def execute(
+        self,
+        source,
+        operation,
+        actor,
+        digest,
+        confirmed_source,
+        remove_credentials,
+        *,
+        resume=False,
+        account_access=None,
+    ):
         """Resume recorded consent, reconcile uncertainty and finalize only verified retirement."""
 
         if type(resume) is not bool:
@@ -230,8 +241,16 @@ class RetirementCoordinator:
                         return self.public(prior)
                     raise LifecycleError("SOURCE_ARCHIVE_REVIEW_REQUIRED")
             record, dispatch = self.journal.begin(
-                source, operation, actor, digest, confirmed_source, remove_credentials
+                source,
+                operation,
+                actor,
+                digest,
+                confirmed_source,
+                remove_credentials,
+                **({"account_access": account_access} if account_access else {}),
             )
+            if record["state"] == "READY" and not dispatch:
+                return self.public(record)
             if record["state"] == "BLOCKED":
                 return self.public(record)
             if record["state"] == "SUCCEEDED":

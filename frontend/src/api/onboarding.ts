@@ -52,7 +52,7 @@ export class SourceConnectionError extends Error {
 
 export interface ConnectionInput {
   source_type: 'proxmox' | 'esxi'; address: string; verify_ssl: boolean; port?: number;
-  username: string; secret: string; token_id?: string; preview?: boolean; recovery_source?:string;
+  username: string; secret: string; token_id?: string; admin_mode?: "local"|"domain"; realm?: string; preview?: boolean; recovery_source?:string;
   registration_resume?:{source_instance:string;registration_id:string};
 }
 
