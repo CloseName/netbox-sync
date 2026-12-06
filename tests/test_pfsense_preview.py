@@ -98,3 +98,29 @@ def test_extra_secret_fields_are_not_forwarded():
     snapshot['password'] = 'DO_NOT_EXPORT'
     snapshot['configuration']['interfaces'][0]['password'] = 'DO_NOT_EXPORT'
     assert 'DO_NOT_EXPORT' not in json.dumps(build_preview(snapshot, inventory, 2609))
+
+
+def test_assigned_openvpn_tun_is_not_a_vm_adapter():
+    snapshot, inventory = sample()
+    interfaces = snapshot["configuration"]["interfaces"]
+    interfaces.append(dict(interfaces[0], id="opt4", device="ovpns7", name="VPN"))
+    snapshot["runtime"]["ifconfig"] += (
+        "ovpns7: flags=1008043<UP,RUNNING> metric 0 mtu 1500\n"
+        "\tgroups: tun openvpn\n"
+    )
+    result = build_preview(snapshot, inventory, 2609)
+    assert result["all_interfaces_matched"]
+    assert result["unmatched_vm_interfaces"] == []
+    assert result["unmapped_runtime_devices"] == ["lo0", "ovpns7"]
+    assert [row["match"]["id"] for row in result["interfaces"]] == [17]
+
+    original_mac = inventory[0]["mac"]
+    inventory[0]["mac"] = "02:00:00:00:00:01"
+    assert build_preview(snapshot, inventory, 2609)["unmatched_vm_interfaces"] == [17]
+    inventory[0]["mac"] = original_mac
+    snapshot["runtime"]["ifconfig"] = snapshot["runtime"]["ifconfig"].replace("tun openvpn", "tun")
+    assert not build_preview(snapshot, inventory, 2609)["all_interfaces_matched"]
+    interfaces.pop(0)
+    snapshot["runtime"]["ifconfig"] += "\tgroups: tun openvpn\n"
+    with pytest.raises(SnapshotError):
+        build_preview(snapshot, [], 2609)
