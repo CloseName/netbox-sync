@@ -252,7 +252,8 @@ class LifecycleStore:
         with self.lock(self.lock_path):
             with self.connect() as connection, source_gate(connection, self.schema, source):
                 row = connection.execute(
-                    sql.SQL("SELECT * FROM {} WHERE source_instance=%s FOR UPDATE").format(self.table("sources")), (source,)
+                    sql.SQL("SELECT * FROM {} WHERE source_instance=%s FOR UPDATE").format(self.table("sources")),
+                    (source,),
                 ).fetchone()
                 if (
                     not row

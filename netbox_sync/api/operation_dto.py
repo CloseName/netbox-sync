@@ -128,6 +128,7 @@ class PlacementUpdateDTO(BaseModel):
 
 class SourceNoteDTO(BaseModel):
     """Edit a source note against the displayed revision."""
+
     model_config = ConfigDict(extra="forbid")
     revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     note: str = Field(max_length=1000)
