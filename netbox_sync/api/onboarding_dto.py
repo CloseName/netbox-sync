@@ -119,6 +119,7 @@ class RegistrationRequest(PublicModel):
     host_types: dict[str, dict] = Field(default_factory=dict, max_length=16)
     create_cluster: bool = Field(default=False, strict=True)
     automatic_placement: bool = Field(default=False, strict=True)
+    retained_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     registration_id: UUID | None = None
     confirm_sync_disabled: Literal[True]
 
@@ -135,6 +136,14 @@ class RegistrationRequest(PublicModel):
     def public_fields(self):
         """Validate source metadata and bind cluster creation to the confirmed registration."""
 
+        if self.retained_digest and (
+            self.source_type != "esxi"
+            or not self.automatic_placement
+            or self.create_cluster
+            or not self.registration_id
+            or not self.references.get("cluster")
+        ):
+            raise ValueError("Invalid retained inventory request")
         if self.create_cluster and (
             not self.registration_id
             or self.cluster_name != self.name
@@ -171,6 +180,8 @@ class RegistrationRequest(PublicModel):
         from ..source_config import source_port
 
         value = self.model_dump(mode="json", exclude={"onboarding_token"})
+        if self.retained_digest is None:
+            value.pop("retained_digest", None)
         value["address"] = value["address"].lower().rstrip(".")
         value["port"] = source_port(self.source_type, self.port)
         # Pydantic validates this descriptor into the declared field type.
@@ -246,6 +257,7 @@ class PlacementResolutionRequest(PublicModel):
     """Request bounded placement resolution using an opaque onboarding capability."""
 
     prepare: bool = False
+    target: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_-]{1,62}$")
     onboarding_token: str = Field(min_length=20, max_length=128, repr=False, exclude=True)
     host_types: dict[str, dict] = Field(default_factory=dict, max_length=16)
     name: str = Field(max_length=100)

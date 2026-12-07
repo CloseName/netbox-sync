@@ -15,6 +15,10 @@ async function fixture(page:any,scenario='exact'){
  if(path.endsWith('resolve-placement')){
  const body=route.request().postDataJSON(),missing=scenario==='missing'||scenario==='heterogeneous';
  const references=Object.fromEntries(['site','cluster','platform','device_role','cluster_type'].filter(k=>!(scenario==='catalog'&&k==='platform')).map(k=>[k,{...catalogRow(k),...(k==='cluster'?{name:body.name}:{}),...(k==='site'&&body.site_id?{id:body.site_id}:{})}]));
+ if(scenario==='retained')return route.fulfill({json:{
+  references,host_types:{'host-a':catalogRow('device_type')},sites:[catalogRow('site')],create_cluster:false,
+  issues:[{kind:'cluster',code:'OWNERSHIP_REVIEW_REQUIRED'}],retained:{digest:'f'.repeat(64),counts:{device:1,vm:72}}
+ }});
  const host_types=missing?{}:Object.fromEntries(preview.preview.hosts.map(h=>[h.id,{...catalogRow('device_type'),name:h.model,manufacturer:{id:9,name:h.manufacturer}}]));
  return route.fulfill({json:{references,host_types,sites:[catalogRow('site'),{...catalogRow('site',2),name:'Other site'}],create_cluster:false,issues:scenario==='catalog'?[{kind:'platform',code:'MISSING'}]:missing?preview.preview.hosts.map(h=>({kind:'device_type',host_id:h.id,code:'MISSING'})):[]}});
  }
@@ -189,4 +193,21 @@ test('incompatible cluster blocks review without a cluster selector',async({page
  await expect(page.locator('#source-name').locator('..').locator('xpath=following-sibling::*[1]')).toHaveAttribute('role','alert');
  await page.getByRole('button',{name:'Continue',exact:true}).click();await expect(page).toHaveURL(/step=2/);
  await expect(page.getByRole('combobox',{name:'Cluster',exact:true})).toHaveCount(0);
+});
+
+test('retained ESXi restoration requires explicit review and confirmation',async({page})=>{
+ const f=await fixture(page,'retained');
+ const restore=page.getByRole('button',{name:'Restore connection',exact:true});
+ await expect(restore).toBeVisible();
+ await expect(page.getByText('72',{exact:true})).toBeVisible();
+ await selectPlacement(page);
+ await expect(restore).toBeVisible();
+ await restore.click();
+ await selectPlacement(page);
+ const confirm=page.getByRole('button',{name:'Confirm restoration'});
+ await expect(confirm).toBeVisible();
+ expect(f.posts()).toBe(0);
+ const sent=page.waitForRequest(req=>req.url().endsWith('/api/v1/sources')&&req.method()==='POST');
+ await confirm.click();
+ expect((await sent).postDataJSON().retained_digest).toBe('f'.repeat(64));
 });

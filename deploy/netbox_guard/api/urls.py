@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import Capabilities, CreateOwned, Review, Retire, Receipt, ReviewSource, RetireSource, CreationProof, SourceAudit, ArchiveReview, ArchiveExecute, SourceNamespaceState
+from .views import RetainedTransfer, Capabilities, CreateOwned, Review, Retire, Receipt, ReviewSource, RetireSource, CreationProof, SourceAudit, ArchiveReview, ArchiveExecute, SourceNamespaceState
 from .pfsense import PfSenseImport, PfSensePreflight
 from .infrastructure import Infrastructure, FirewallInventory, ProviderNetworks, ProviderResources
 from .provider import ProviderReview, ProviderApply, ProviderAccountImport, ProviderAccountReceipt, ProviderLifecycleReview, ProviderLifecycleExecute
@@ -23,6 +23,7 @@ urlpatterns = [
     path('pfsense/preflight/', PfSensePreflight.as_view()),
     path('pfsense/import/', PfSenseImport.as_view()),
     path('sources/<str:source>/state/', SourceNamespaceState.as_view()),
+    path('sources/retained-transfer/', RetainedTransfer.as_view()),
     path('sources/archive-review/', ArchiveReview.as_view()),
     path('sources/archive-execute/', ArchiveExecute.as_view()),
     path('sources/<str:source>/audit/', SourceAudit.as_view()),

@@ -180,7 +180,7 @@ export function AddSourcePage() {
         device_type_slug:firstType.slug,cluster_type_slug:refs.cluster_type.slug,references:refs,host_types:draft.host_types};
       const result = await registerSource({
         ...metadata,
-        automatic_placement:true,create_cluster:!!draft.create_cluster,registration_id:draft.registration_id,
+        retained_digest:draft.retained_digest,automatic_placement:true,create_cluster:!!draft.create_cluster,registration_id:draft.registration_id,
         source_type: type,
         ...connection,
         onboarding_token: token,
@@ -348,6 +348,7 @@ export function AddSourcePage() {
           <h2>{draft.name}</h2><p>{connection.address} · {type==='esxi'?'VMware ESXi':'Proxmox VE'}</p><dl className="source-facts">{Object.entries(draft.references).map(([kind,row])=><div key={kind}><dt>{({site:t('Site','Площадка'),cluster:t('Cluster','Кластер'),platform:t('Platform','Платформа'),device_role:t('Device role','Роль устройства'),cluster_type:t('Cluster type','Тип кластера')} as Record<string,string>)[kind]}</dt><dd>{row.name}</dd></div>)}</dl>
           {preview?.hosts.map(h=><p key={h.id}>{h.name||h.id} → {draft.host_types[h.id]?.manufacturer?.name} / {draft.host_types[h.id]?.name}</p>)}
           {canAssignTeam&&<p>{t('Team','Команда')}: {team?teams.data?.teams[team]?.name:t('No team','Без команды')}</p>}
+          {draft.retained_digest&&<p role="status">{t('Confirm transfer of the reviewed objects to this source. The archived connection stays closed.','Подтвердите передачу проверенных объектов этому источнику. Архивное подключение останется закрытым.')}</p>}
           {draft.create_cluster&&<p><strong>{t('Will create cluster: ','Будет создан кластер: ')}{draft.name}</strong></p>}
           <p>{t('The source will be added. VM synchronization will not start.','Источник будет добавлен. Синхронизация виртуальных машин не начнётся.')}</p>
 
@@ -356,7 +357,7 @@ export function AddSourcePage() {
             <p>{t('Enable a schedule explicitly in the source settings after registration.','Расписание можно явно включить в настройках источника после регистрации.')}</p>
             <div className="page-actions"><button type="button" onClick={()=>go(2)}>{t("Back","Назад")}</button>
             <button className="primary" disabled={busy||uncertain}>
-              {busy ? tr("Registering…") : t("Add source","Добавить источник")}
+              {busy ? tr("Registering…") : draft.retained_digest ? t("Confirm restoration","Подтвердить восстановление") : t("Add source","Добавить источник")}
             </button></div>
           </fieldset>}
         </form>

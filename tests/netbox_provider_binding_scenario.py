@@ -205,3 +205,4 @@ with transaction.atomic():
     transaction.set_rollback(True)
 print('Provider schema, server inventory, atomic rollback, stale review, replay, permissions and PostgreSQL protection OK; fixtures rolled back')
 runpy.run_path(str(Path(__file__).with_name('netbox_vm_replacement_scenario.py')))
+runpy.run_path(str(Path(__file__).with_name('netbox_retained_transfer_scenario.py')))

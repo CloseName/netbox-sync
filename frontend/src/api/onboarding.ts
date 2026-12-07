@@ -57,7 +57,7 @@ export interface ConnectionInput {
 }
 
 export interface RegistrationInput {
-  automatic_placement?:boolean;create_cluster?:boolean; registration_id?:string;
+  retained_digest?:string;automatic_placement?:boolean;create_cluster?:boolean; registration_id?:string;
   onboarding_token: string; source_type: 'proxmox' | 'esxi'; address: string; verify_ssl: boolean; port?: number;
   source_instance: string; name: string; sync_interval_seconds: number;
   site_slug: string; cluster_name: string; platform_slug: string; device_role_slug: string;
@@ -165,6 +165,6 @@ export async function checkDestination(input:{source_type:'esxi'|'proxmox';addre
 }
 
 
-export async function resolvePlacement(input:{prepare?:boolean;onboarding_token:string;name:string;site_id?:number;host_types?:Record<string,CatalogItem>}):Promise<any>{
+export async function resolvePlacement(input:{target?:string;prepare?:boolean;onboarding_token:string;name:string;site_id?:number;host_types?:Record<string,CatalogItem>}):Promise<any>{
  return post('/api/v1/sources/resolve-placement',input);
 }

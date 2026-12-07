@@ -8,6 +8,7 @@ from ..application.sources import source_view
 from ..auth_policy import AuthError
 from ..host_registration import HostRegistrationConflict
 from .auth import COOKIE
+from . import retained_inventory
 from .catalog import CatalogError
 from .dto import SourceDTO
 from .lifecycle_client import LifecycleRequestError
@@ -189,6 +190,41 @@ def install_onboarding_routes(
         site = resolved.get("references", {}).get("site", {})
         if site.get("slug"):
             onboarding_service.check_placement(site["slug"], payload.name)
+        if (
+            payload.prepare
+            and payload.target
+            and preview["provider"] == "esxi"
+            and jobs is not None
+            and site.get("id")
+            and (resolved["issues"] == retained_inventory.OWNERSHIP or resolved["create_cluster"])
+        ):
+            auth_client.call("authorize", session=http.cookies.get(COOKIE), permission="source.remove", audit=True)
+            if resolved["create_cluster"]:
+                from ..host_registration import esxi_anchor, identity_placement
+
+                archived = retained_inventory.predecessor(jobs, esxi_anchor(preview), site["id"])
+                if not archived or archived["cluster_name"] == payload.name:
+                    return resolved
+                _, previous_id = identity_placement(archived["settings"])
+                try:
+                    retained_inventory.transfer(
+                        jobs,
+                        settings.bootstrap_socket,
+                        preview,
+                        {"site": site, "cluster": {"id": previous_id}},
+                        payload.target,
+                    )
+                except CatalogError:
+                    return resolved
+                resolved["retained_cluster"] = archived["cluster_name"]
+                return resolved
+            try:
+                resolved["retained"] = retained_inventory.transfer(
+                    jobs, settings.bootstrap_socket, preview, resolved["references"], payload.target
+                )
+            except CatalogError:
+                # Preserve the original ownership blocker when proof is unavailable.
+                pass
         return resolved
 
     def complete_registration(
@@ -270,7 +306,14 @@ def install_onboarding_routes(
                     selected_site = resolved.get("references", {}).get("site", {})
                     if selected_site.get("slug"):
                         onboarding_service.check_placement(selected_site["slug"], request.name)
-                    if resolved["issues"]:
+                    if request.retained_digest:
+                        if (
+                            resolved["issues"] != retained_inventory.OWNERSHIP
+                            or resolved["create_cluster"]
+                            or resolved["references"]["cluster"]["id"] != request.references["cluster"].get("id")
+                        ):
+                            raise CatalogError("CLUSTER_REVIEW_REQUIRED")
+                    elif resolved["issues"]:
                         raise CatalogError(
                             "CLUSTER_REVIEW_REQUIRED"
                             if any(i["kind"] == "cluster" for i in resolved["issues"])
@@ -360,7 +403,7 @@ def install_onboarding_routes(
                             request.references,
                             request.host_types,
                             onboarding_service.preview(request.onboarding_token),
-                            require_empty_cluster=True,
+                            require_empty_cluster=request.retained_digest is None,
                         )
                         refs = mapping["references"]
                         types = mapping["host_types"]
@@ -381,6 +424,16 @@ def install_onboarding_routes(
                     mapping["ip_conflict_policy"] = "observe"
                     registration = bind_intent()
                     receipt_consume()
+                    if request.retained_digest:
+                        retained_inventory.transfer(
+                            jobs,
+                            settings.bootstrap_socket,
+                            preview,
+                            mapping["references"],
+                            request.source_instance,
+                            digest=request.retained_digest,
+                            operation=request.registration_id,
+                        )
                     onboarding_service.register(replace(request.command(), mapping=mapping), registration=registration)
                     return SourceDTO.from_view(
                         source_view(
@@ -451,6 +504,10 @@ def install_onboarding_routes(
     @router.post("/sources", response_model=SourceDTO, status_code=201)
     def register_source(request: RegistrationRequest, http: Request):
         actor = http.state.principal["principal_id"]
+        if request.retained_digest:
+            auth_client.call("authorize", session=http.cookies.get(COOKIE), permission="source.remove", audit=True)
+            if jobs is None:
+                raise CatalogError("CLUSTER_REVIEW_REQUIRED")
         check = lambda: auth_client.call(
             "receipt.check", session=http.cookies.get(COOKIE), receipt=request.onboarding_token
         )
@@ -476,6 +533,12 @@ def install_onboarding_routes(
                 check()
                 onboarding_service.check_registration(request.command())
                 preview = onboarding_service.preview(request.onboarding_token)
+                if request.retained_digest:
+                    proof = retained_inventory.transfer(
+                        jobs, settings.bootstrap_socket, preview, request.references, request.source_instance
+                    )
+                    if proof.get("digest") != request.retained_digest:
+                        raise CatalogError("CLUSTER_REVIEW_REQUIRED")
                 with onboarding_service.registration_admission():
                     # Validate the installation and closed-generation fence before
                     # credential creation, just as the completion path does.
