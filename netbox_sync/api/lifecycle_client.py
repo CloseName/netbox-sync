@@ -223,8 +223,8 @@ class LifecycleClient:
                 connection.connect(self.path)
                 connection.sendall(json.dumps(request).encode() + b"\n")
                 raw = b""
-                while not raw.endswith(b"\n") and len(raw) < 8192:
-                    part = connection.recv(8192 - len(raw))
+                while not raw.endswith(b"\n") and len(raw) < 32768:
+                    part = connection.recv(32768 - len(raw))
                     if not part:
                         break
                     raw += part

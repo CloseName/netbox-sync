@@ -1,7 +1,7 @@
 """Source lifecycle endpoint registration with factory-owned dependencies."""
 
 from .lifecycle_client import LifecycleRequestError
-from .operation_dto import LifecycleDTO, PlacementUpdateDTO, RemovalDTO, SourceNameDTO
+from .operation_dto import LifecycleDTO, PlacementUpdateDTO, RemovalDTO, SourceNameDTO, SourceNoteDTO
 
 
 def install_lifecycle_routes(router, *, settings, lifecycle_client, catalog_validate):
@@ -40,6 +40,10 @@ def install_lifecycle_routes(router, *, settings, lifecycle_client, catalog_vali
             ),
             action="save_placement",
         )
+
+    @router.patch("/sources/{source_instance}/note", response_model=LifecycleDTO)
+    def update_note(source_instance: str, payload: SourceNoteDTO):
+        return lifecycle_client.request(source_instance, payload.model_dump(), action="save_note")
 
     @router.patch("/sources/{source_instance}/name", response_model=LifecycleDTO)
     def rename_source(source_instance: str, payload: SourceNameDTO):

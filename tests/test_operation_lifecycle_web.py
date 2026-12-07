@@ -123,3 +123,27 @@ def test_remove_defaults_to_exclusive_cleanup_without_relaxing_fencing(monkeypat
     assert response.status_code==200
     assert len(calls)==1 and calls[0][1]=={**body,'remove_credentials':True}
     assert permission('POST','/api/v1/sources/pve-test/remove')=='source.remove'
+
+
+def test_source_note_is_role_limited_and_cannot_edit_configuration(monkeypatch):
+    from netbox_sync.api.lifecycle_client import LifecycleClient
+    from netbox_sync.api.auth import permission
+    from netbox_sync.roles import permissions
+    path = '/api/v1/sources/pve-test/note'
+    required = permission('PATCH', path)
+    assert required == 'source.note'
+    assert required not in permissions('viewer')
+    assert all(required in permissions(role) for role in ('operator', 'admin'))
+    calls = []
+    def save(self, source, payload, action):
+        calls.append((source, payload, action))
+        return dict(source_instance=source, display_name='test', note=payload['note'],
+                    revision='b'*64, removed_at=None, credential_state=None)
+    monkeypatch.setattr(LifecycleClient, 'request', save)
+    body = dict(note='Maintenance window', revision='a'*64)
+    with app(Operations(operation())) as api:
+        assert api.patch(path, json=body).status_code == 403
+        assert api.patch(path, json={**body, 'name': 'changed'}, headers=HEADERS).status_code == 422
+        response = api.patch(path, json=body, headers=HEADERS)
+    assert response.status_code == 200 and response.json()['note'] == body['note']
+    assert calls == [('pve-test', body, 'save_note')]

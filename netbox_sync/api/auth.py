@@ -67,6 +67,7 @@ ROUTES = (
     ),
     ("GET", r"/api/v1/sources/[^/]+/placement", "source.configure"),
     ("PATCH", r"/api/v1/sources/[^/]+/placement", "source.configure"),
+    ("PATCH", r"/api/v1/sources/[^/]+/note", "source.note"),
     ("PATCH", r"/api/v1/sources/[^/]+/name", "source.configure"),
     ("PATCH", r"/api/v1/sources/[^/]+/schedule", "source.schedule"),
     ("POST", r"/api/v1/sources/[^/]+/(discovery|operations/discovery|operations/plan|sync-plan)", "source.plan"),

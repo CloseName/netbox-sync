@@ -91,6 +91,7 @@ class RetirementHintDTO(BaseModel):
 class LifecycleDTO(BaseModel):
     """Source removal state, archive mode and credential-cleanup outcome."""
 
+    note: str = Field(default="", max_length=1000)
     archive_mode: Literal["FULL_DELETE", "LEGACY_RETAIN"] | None = None
     retirement: RetirementHintDTO | None = None
     removal_blocker: (
@@ -123,6 +124,14 @@ class PlacementUpdateDTO(BaseModel):
     discovery_id: UUID
     references: dict[str, dict] = Field(max_length=5)
     host_types: dict[str, dict] = Field(max_length=16)
+
+
+class SourceNoteDTO(BaseModel):
+    """Edit a source note against the displayed revision."""
+
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    note: str = Field(max_length=1000)
 
 
 class SourceNameDTO(BaseModel):

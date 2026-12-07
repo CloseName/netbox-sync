@@ -235,3 +235,15 @@ def test_read_only_discovery_does_not_reconcile_unknown_history(lifecycle, statu
     assert store.read(source.source_instance)['removal_blocker']=='SOURCE_APPLY_UNCONFIRMED'
     with pytest.raises(LifecycleError, match='SOURCE_APPLY_UNCONFIRMED'):
         remove(store, source.source_instance)
+
+
+def test_note_preserves_settings_and_rejects_stale_update(lifecycle):
+    store, registry, source = lifecycle
+    key = source.source_instance
+    initial = store.read(key)
+    changed = store.save_note(key, initial['revision'], 'Operator note')
+    assert changed['note'] == 'Operator note'
+    with pytest.raises(LifecycleError, match='SOURCE_LIFECYCLE_CONFLICT'):
+        store.save_note(key, initial['revision'], 'stale')
+    assert store.save_note(key, changed['revision'], '')['note'] == ''
+    assert registry.get_by_source_instance(key).config.settings == source.settings

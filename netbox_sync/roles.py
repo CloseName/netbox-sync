@@ -1,7 +1,7 @@
 """Fixed roadmap roles. No client role assertion is authoritative."""
 
 READ = frozenset({"source.read", "run.read", "diagnostics.read"})
-OPERATE = READ | {"source.plan", "source.apply", "source.probe", "source.register", "source.schedule"}
+OPERATE = READ | {"source.note", "source.plan", "source.apply", "source.probe", "source.register", "source.schedule"}
 ADMIN = OPERATE | {
     "catalog.create",
     "policy.read",
