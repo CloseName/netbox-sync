@@ -15,6 +15,9 @@ from netbox_guard.dependencies import DependencyGuardBlocked
 from netbox_guard.models import CreationClaim, SourceClosure, RetirementIntent
 from netbox_guard.source_closure import review_archive, archive_source
 from netbox_guard.retained_transfer import transfer
+from netbox_guard.provider_service import review_binding, apply_binding
+from netbox_guard.models import ProviderBinding
+from netbox_guard.provider_schema import configure_provider_fields
 
 assert connection.settings_dict["NAME"] == "netbox_sync_guard_test"
 assert connection.settings_dict["HOST"] == "127.0.0.1"
@@ -41,11 +44,20 @@ def owned(kind, obj):
     return obj
 
 
+configure_provider_fields()
 owned("cluster", cluster)
 host = owned("device", Device.objects.create(
-    name=tag, site=site, cluster=cluster, device_type=dtype, role=role, comments="manual",
-    custom_field_data={"sync_identities": [identity("host", anchor)], "selectel_inventory": {"account": "mock"},
-                       "hypervisor_version": "6.5", "sync_original_names": {f"esxi/{old}/host": "original"}}))
+    name=tag, site=site, cluster=cluster, device_type=dtype, role=role, comments="manual"))
+binding = dict(resource="device", object_id=host.pk, serial="SN123", reason="Confirmed fixture",
+               evidence_digest="a" * 64, identity=dict(account="fixture", kind="dedicated", native_id=tag,
+                                                       project="", region=""))
+apply_binding(user, uuid4(), binding, review_binding(user, binding)["fingerprint"])
+host.refresh_from_db()
+host.custom_field_data.update({"sync_identities": [identity("host", anchor)],
+                       "hypervisor_version": "6.5", "sync_original_names": {f"esxi/{old}/host": "original"}})
+host.save()
+provider_refs = host.custom_field_data["selectel_refs"]
+binding_id = ProviderBinding.objects.get(resource="device", object_id=host.pk).pk
 vmk = owned("interface", Interface.objects.create(name="vmk0", type="virtual", device=host,
             custom_field_data={"sync_identities": [identity("host-nic", anchor + ":vmk0")]}))
 vms = [owned("vm", VirtualMachine.objects.create(name=f"{tag}-{n}", cluster=cluster, device=host,
@@ -113,5 +125,6 @@ for disk in disks:
     assert disk.custom_field_data["sync_disk_identity"]["instance"] == new
 assert host.comments == "manual edit after review" and host.primary_ip4.assigned_object_id == vmk.pk
 assert host.custom_field_data["sync_original_names"] == {f"esxi/{new}/host": "original"}
-assert host.custom_field_data["selectel_inventory"] == {"account":"mock"}
+assert host.custom_field_data["selectel_refs"] == provider_refs and host.serial == "SN123"
+assert ProviderBinding.objects.get(resource="device", object_id=host.pk).pk == binding_id
 print("ESXi LEGACY_RETAIN: 411 IDs, conflict, rollback, retry, notes and provider data OK")
