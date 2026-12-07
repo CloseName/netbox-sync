@@ -1,3 +1,25 @@
-<section class="card mb-3"><h2 class="card-header">IP-адреса Selectel</h2><div class="card-body">
-{% for row in provider_addresses %}<div><a href="{{ row.url }}">{{ row.address }}</a>{% if row.primary %} <span class="badge text-bg-primary">Основной</span>{% endif %}</div>{% endfor %}
-</div></section>
+<section class="card mb-3">
+  <h2 class="card-header">Сети и IP-адреса Selectel</h2>
+  <div class="card-body">
+    {% if provider_retained %}<p>Часть сведений сохранена из предыдущего сбора.</p>{% endif %}
+    {% for row in provider_addresses %}
+      <div class="mb-2">
+        <a href="{{ row.url }}">{{ row.address }}</a>
+        {% if row.primary %}<span class="badge text-bg-primary">Основной</span>{% endif %}
+        {% for fact in row.facts %}
+          <div>{{ fact.scope }}{% if fact.subnet %} · Подсеть {{ fact.subnet }}{% endif %}{% if fact.gateway %} · Шлюз {{ fact.gateway }}{% endif %}
+            {% if fact.network %}<small class="d-block text-break">Сеть {{ fact.network }}</small>{% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% endfor %}
+    {% if provider_links %}<h3>Подключения портов</h3>{% endif %}
+    {% for link in provider_links %}
+      <div class="mb-2 text-break">
+        {{ link.port|default_if_none:"" }}{% if link.kind %} · {{ link.kind }}{% endif %}{% if link.vlan != None %} · VLAN {{ link.vlan }}{% endif %}
+        {% if link.network %}<small class="d-block">Сеть {{ link.network }}</small>{% endif %}
+      </div>
+    {% endfor %}
+    {% if provider_routing %}<a href="{{ provider_routing }}">Маршрутизация аккаунта Selectel</a>{% endif %}
+  </div>
+</section>

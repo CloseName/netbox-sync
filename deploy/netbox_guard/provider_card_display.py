@@ -43,3 +43,44 @@ def panel(snapshot, project_name=''):
                 fields=fields, addresses=sorted(addresses, key=address_order),
                 retained=any(s.get('retained') for s in snapshot.get('sections', {}).values()),
                 placement_pending=bool(snapshot.get('placement_pending')))
+
+
+def server_networks(snapshot):
+    """One row per reported port/network link; never join VLAN numbers across scopes."""
+    if not isinstance(snapshot, dict):
+        return []
+    if (snapshot.get('identity') or {}).get('kind') != 'dedicated':
+        return []
+    networks = {n['uuid']: n for n in items(snapshot, 'networks') if n.get('uuid')}
+    rows = []
+    seen = set()
+    for port in items(snapshot, 'ports'):
+        for link in port.get('networks') or []:
+            key = link.get('uuid')
+            network = {**networks.get(key, {}), **link}
+            if key and port.get('uuid'):
+                pair = (port['uuid'], key)
+                if pair in seen:
+                    continue
+                seen.add(pair)
+            rows.append(dict(port=port.get('port_name') or port.get('uuid'), network=key,
+                             vlan=network.get('vlan'), kind=network.get('network_type')))
+    return rows
+
+
+def address_details(snapshot):
+    """Keep provider scope, subnet and gateway alongside each native IP link."""
+    result = {}
+    for scope, label in (('public', 'Публичный'), ('private', 'Приватный')):
+        subnets = {s['uuid']: s for s in items(snapshot, scope + '_subnets') if s.get('uuid')}
+        for entry in items(snapshot, scope + '_ips'):
+            if not entry.get('ip'):
+                continue
+            subnet = subnets.get(entry.get('subnet_uuid'), {})
+            row = dict(scope=label, network=entry.get('network_uuid') or subnet.get('network_uuid'),
+                       subnet=entry.get('subnet') or subnet.get('subnet') or subnet.get('network'),
+                       gateway=entry.get('gateway') or subnet.get('gateway'))
+            facts = result.setdefault(str(entry['ip']), [])
+            if row not in facts:
+                facts.append(row)
+    return result

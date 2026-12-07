@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from netbox.ui.attrs import PLACEHOLDER_HTML
 from netbox.ui.panels import ObjectAttributesPanel, Panel
 from ipam.models import IPAddress
-from .provider_card_display import panel as provider_panel
+from .provider_card_display import panel as provider_panel, address_details, server_networks
 from .hardware_display import panel as hardware_panel
 
 
@@ -16,19 +16,25 @@ class AddressesPanel(Panel):
     def get_context(self, context):
         result = super().get_context(context)
         obj = context['object']
-        value = provider_panel((obj.custom_field_data or {}).get('selectel_inventory'))
+        snapshot = (obj.custom_field_data or {}).get('selectel_inventory')
+        value = provider_panel(snapshot)
+        result['provider_links'] = server_networks(snapshot)
+        result['provider_retained'] = bool(value and value['retained'])
+        if value and value['account'] and context['request'].user.has_perm('netbox_guard.view_resourceregistry'):
+            result['provider_routing'] = reverse('plugins:netbox_guard:routing_overview') + '?' + urlencode({'account': value['account']})
         rows = []
         if value:
+            details = address_details(snapshot)
             for address in value['addresses']:
                 query = IPAddress.objects.restrict(context['request'].user, 'view').filter(address__net_host=address)
                 matches = list(query[:2])
                 url = matches[0].get_absolute_url() if len(matches) == 1 else reverse('ipam:ipaddress_list') + '?' + urlencode({'q': address})
-                rows.append(dict(address=address, url=url, primary=bool(obj.primary_ip4 and str(obj.primary_ip4.address.ip) == address)))
+                rows.append(dict(address=address, url=url, facts=details.get(address, []), primary=bool(obj.primary_ip4 and str(obj.primary_ip4.address.ip) == address)))
         result['provider_addresses'] = rows
         return result
 
     def should_render(self, context):
-        return bool(context['provider_addresses'])
+        return bool(context['provider_addresses'] or context['provider_links'])
 
 
 class HardwarePanel(Panel):
