@@ -1,6 +1,7 @@
 """Read-only host checks before the whole batch is allowed to write."""
 
 from typing import Callable, NamedTuple
+from .host_primary_ip import proxmox_allocation
 
 
 class _AddressChecks(NamedTuple):
@@ -20,6 +21,10 @@ def _checked_host_addresses(nb_api, host, existing_interfaces, operations):
 
         for raw_address in interface.addresses:
             address = operations.canonical(raw_address)
+
+            if proxmox_allocation(nb_api, host, existing_interfaces, address) is not None:
+                addresses.append((interface.name, address))
+                continue
 
             matches = operations.find_ips(
                 nb_api,

@@ -93,6 +93,45 @@ def apply_esxi_primary(api, hosts):
         _write_management_target(api, target, wanted)
 
 
+def endpoint_record(api, address):
+    """Resolve by host address before checking the mask and VRF."""
+    matches = []
+    for ip in api.ipam.ip_addresses.all():
+        if ip_interface(ip.address).ip == address.ip:
+            matches.append(ip)
+    if len(matches) > 1:
+        raise HostPrimaryIPConflict("Management IP is ambiguous across NetBox scopes")
+    ip = matches[0] if matches else None
+    return ip
+
+
+def is_allocation(ip, allocation, address):
+    """Selectel reports /32 when the provider supplies no mask."""
+    if ip is None or allocation is None or allocation.name != "Selectel allocations":
+        return False
+    data = ip.serialize()
+    return (
+        data.get("vrf") is None
+        and data.get("assigned_object_type") == "dcim.interface"
+        and object_id(data.get("assigned_object_id")) == allocation.id
+        and str(ip_interface(ip.address)) in {str(address), f"{address.ip}/32"}
+    )
+
+
+def proxmox_allocation(api, host, interfaces, address):
+    """Only reuse the verified endpoint on this already matched chassis."""
+    wanted = getattr(host, "connection_management", None)
+    if not wanted or wanted["address"] != address or host.source != "proxmox":
+        return None
+    endpoint = ip_interface(address)
+    ip = endpoint_record(api, endpoint)
+    if is_allocation(ip, interfaces.get("Selectel allocations"), endpoint):
+        return ip
+    if ip and (ip.serialize().get("vrf") is not None or ip_interface(ip.address) != endpoint):
+        raise HostPrimaryIPConflict("Management address has a different scope or prefix")
+    return None
+
+
 def _management_target(api, host, wanted):
     """Resolve one owned host/NIC and validate IP scope, assignment and existing primary."""
     devices = find_sync_identity_matches(list(api.dcim.devices.all()), host)
@@ -102,26 +141,23 @@ def _management_target(api, host, wanted):
     identity = SourceIdentity(
         "v2", "esxi", host.source_instance, "host-nic", host.source_id + ":" + wanted["interface"]
     ).to_record()
-    interfaces = [
-        nic
-        for nic in api.dcim.interfaces.all()
-        if object_id(nic.serialize().get("device")) == device.id and nic.name == wanted["interface"]
-    ]
+    owned = [nic for nic in api.dcim.interfaces.all() if object_id(nic.serialize().get("device")) == device.id]
+    interfaces = [nic for nic in owned if nic.name == wanted["interface"]]
     if len(interfaces) > 1:
         raise HostPrimaryIPConflict("Ambiguous management interface")
     nic = interfaces[0] if interfaces else None
     if nic and (getattr(nic, "custom_fields", {}) or {}).get("sync_identities") != [identity]:
         raise HostPrimaryIPConflict("Management interface exists without matching source ownership")
     address = ip_interface(wanted["address"])
-    matches = []
-    for ip in api.ipam.ip_addresses.all():
-        if ip_interface(ip.address).ip == address.ip:
-            matches.append(ip)
-    if len(matches) > 1:
-        raise HostPrimaryIPConflict("Management IP is ambiguous across NetBox scopes")
-    ip = matches[0] if matches else None
+    ip = endpoint_record(api, address)
     if ip:
         data = ip.serialize()
+        assigned = object_id(data.get("assigned_object_id"))
+        allocation = next((item for item in owned if item.id == assigned), None)
+        if is_allocation(ip, allocation, address):
+            return _PrimaryTarget(
+                device, allocation, ip, address, identity, object_id(device.serialize().get("primary_ip4"))
+            )
         if (
             data.get("vrf") is not None
             or str(ip_interface(ip.address)) != str(address)
