@@ -79,7 +79,9 @@ def child(payload):
             from .retirement_transport import GuardTransportError
 
             raise GuardTransportError("GUARD_CAPABILITY_MISMATCH")
-        if value["action"] == "namespace":
+        if value["action"] == "retained-transfer":
+            result = client.transfer_retained({key: item for key, item in value.items() if key != "action"})
+        elif value["action"] == "namespace":
             result = client.namespace_state(value["source_instance"])
         elif value["action"] == "audit":
             from .retirement_transport import GuardTransportError
@@ -117,6 +119,8 @@ def handle(value):
     fields = {"action", "operation_id"}
     if action == "purge_local":
         fields |= {"source_instance", "digest"}
+    elif action == "retained-transfer":
+        fields |= {"previous", "target", "anchor", "cluster_id", "digest"}
     elif action in ("audit", "archive_review", "namespace"):
         fields |= {"source_instance"}
     elif action == "review":

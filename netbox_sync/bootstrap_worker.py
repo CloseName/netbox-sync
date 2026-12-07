@@ -55,7 +55,7 @@ class BootstrapControl:
         if payload == {"action": "health"}:
             return {"status": "ok"}
         action = payload.get("action")
-        if action in ("selectel", "pfsense", "namespace-check"):
+        if action in ("selectel", "pfsense", "namespace-check", "retained-transfer"):
             return self._source_action(payload, action)
         if action in ("registration-cluster", "catalog-create", "catalog-reconcile", "catalog-prepare", "catalog"):
             return self._catalog_action(payload, action)
@@ -71,6 +71,11 @@ class BootstrapControl:
             from .pfsense_control import handle
 
             return handle(self.store, self.lock_path, payload)
+        if action == "retained-transfer":
+            from .retirement_worker import handle
+
+            with apply_lock(self.lock_path):
+                return handle(payload)["result"]
         if action == "namespace-check" and set(payload) == {"action", "source_instance"}:
             from .retirement_worker import handle
             from uuid import uuid4

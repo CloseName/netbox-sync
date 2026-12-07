@@ -180,7 +180,7 @@ export function AddSourcePage() {
         device_type_slug:firstType.slug,cluster_type_slug:refs.cluster_type.slug,references:refs,host_types:draft.host_types};
       const result = await registerSource({
         ...metadata,
-        automatic_placement:true,create_cluster:!!draft.create_cluster,registration_id:draft.registration_id,
+        retained_digest:draft.retained_digest,automatic_placement:true,create_cluster:!!draft.create_cluster,registration_id:draft.registration_id,
         source_type: type,
         ...connection,
         onboarding_token: token,
