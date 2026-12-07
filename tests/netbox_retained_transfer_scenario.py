@@ -45,7 +45,7 @@ owned("cluster", cluster)
 host = owned("device", Device.objects.create(
     name=tag, site=site, cluster=cluster, device_type=dtype, role=role, comments="manual",
     custom_field_data={"sync_identities": [identity("host", anchor)], "selectel_inventory": {"account": "mock"},
-                       "hypervisor_version": "6.5"}))
+                       "hypervisor_version": "6.5", "sync_original_names": {f"esxi/{old}/host": "original"}}))
 vmk = owned("interface", Interface.objects.create(name="vmk0", type="virtual", device=host,
             custom_field_data={"sync_identities": [identity("host-nic", anchor + ":vmk0")]}))
 vms = [owned("vm", VirtualMachine.objects.create(name=f"{tag}-{n}", cluster=cluster, device=host,
@@ -112,5 +112,6 @@ for disk in disks:
     disk.refresh_from_db()
     assert disk.custom_field_data["sync_disk_identity"]["instance"] == new
 assert host.comments == "manual edit after review" and host.primary_ip4.assigned_object_id == vmk.pk
+assert host.custom_field_data["sync_original_names"] == {f"esxi/{new}/host": "original"}
 assert host.custom_field_data["selectel_inventory"] == {"account":"mock"}
 print("ESXi LEGACY_RETAIN: 411 IDs, conflict, rollback, retry, notes and provider data OK")

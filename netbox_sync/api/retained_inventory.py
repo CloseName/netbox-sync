@@ -12,12 +12,12 @@ from .catalog import CatalogError
 OWNERSHIP = [{"kind": "cluster", "code": "OWNERSHIP_REVIEW_REQUIRED"}]
 
 
-def predecessor(jobs, anchor, site, cluster):
+def predecessor(jobs, anchor, site, cluster=None):
     """Only a verified tombstone in this registry can be a predecessor."""
     with jobs.connect() as connection:
         rows = connection.execute(
             sql.SQL(
-                """SELECT s.source_instance, s.settings FROM {} s
+                """SELECT s.source_instance, s.settings, s.cluster_name FROM {} s
                 JOIN {} a ON a.source_instance=s.source_instance
                 JOIN {} t ON t.source_instance=s.source_instance
                 WHERE s.source_type='esxi' AND NOT s.enabled AND NOT s.sync_enabled
@@ -29,8 +29,14 @@ def predecessor(jobs, anchor, site, cluster):
         ).fetchall()
     for row in rows:
         settings = row["settings"]
-        if legacy_anchor(settings) == anchor and identity_placement(settings) == (site, cluster):
-            return row["source_instance"]
+        saved_site, saved_cluster = identity_placement(settings)
+        if (
+            legacy_anchor(settings) == anchor
+            and saved_site == site
+            and saved_cluster
+            and (cluster is None or cluster == saved_cluster)
+        ):
+            return row
     return None
 
 
@@ -41,13 +47,13 @@ def transfer(jobs, socket, preview, refs, target, *, digest=None, operation=None
     if not jobs or not site or not cluster or not target or preview.get("provider") != "esxi":
         raise CatalogError("CLUSTER_REVIEW_REQUIRED")
     anchor = esxi_anchor(preview)
-    old = predecessor(jobs, anchor, site, cluster)
-    if not old or old == target:
+    archived = predecessor(jobs, anchor, site, cluster)
+    if not archived or archived["source_instance"] == target:
         raise CatalogError("CLUSTER_REVIEW_REQUIRED")
     nonce = uuid5(UUID(str(operation)), "retained-transfer:" + target) if operation else uuid4()
     payload = {
         "action": "retained-transfer",
-        "previous": old,
+        "previous": archived["source_instance"],
         "target": target,
         "anchor": anchor,
         "cluster_id": cluster,

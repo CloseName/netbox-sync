@@ -4,7 +4,7 @@ import {resolvePlacement,HostRegistrationFailure,hostRegistrationMessages} from 
 import {Lookup} from './CatalogLookup';
 import type {Placement} from './SourcePlacement';
 import type {CatalogItem,SourcePreview} from '../api/onboarding';
-type Resolution={retained?:{digest:string;counts:Record<string,number>};references:Record<string,CatalogItem>;host_types:Record<string,CatalogItem>;sites:CatalogItem[];create_cluster:boolean;issues:{kind:string;code:string;host_id?:string}[]};
+type Resolution={retained_cluster?:string;retained?:{digest:string;counts:Record<string,number>};references:Record<string,CatalogItem>;host_types:Record<string,CatalogItem>;sites:CatalogItem[];create_cluster:boolean;issues:{kind:string;code:string;host_id?:string}[]};
 function resourceName(kind:string, language:string) {
  const labels:Record<string,[string,string]>={
   cluster:['Clusters','Кластеры'],device:['Servers','Серверы'],vm:['Virtual machines','Виртуальные машины'],
@@ -29,6 +29,12 @@ export function AutomaticPlacement({preview,draft,setDraft,language,receipt}:{pr
  return <section className="wizard-section" aria-busy={busy}>
  <h2>{t('Source settings','Настройки источника')}</h2>
  <label>{t('Display name','Название источника')}<input id="source-name" required maxLength={100} value={draft.name} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label>
+ {!busy && result?.retained_cluster && <p role="status">
+   {t('This server has archived objects in cluster','У этого сервера есть сохранённые объекты в кластере')} <strong>{result.retained_cluster}</strong>.{' '}
+   <button type="button" onClick={()=>setDraft(d=>({...d,name:result.retained_cluster!,resolution_ready:false}))}>
+     {t('Review existing cluster','Проверить существующий кластер')}
+   </button>
+ </p>}
  {!busy && result?.retained && <section className="host-preview">
    <h3>{t('Restore archived ESXi inventory','Восстановление объектов ESXi из архива')}</h3>
    <p>{t('The hardware UUID and archived ownership match. Registration will transfer these objects to the new source, keeping their IDs.',

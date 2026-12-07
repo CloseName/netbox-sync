@@ -194,10 +194,30 @@ def install_onboarding_routes(
             payload.prepare
             and payload.target
             and preview["provider"] == "esxi"
-            and resolved["issues"] == retained_inventory.OWNERSHIP
             and jobs is not None
+            and site.get("id")
+            and (resolved["issues"] == retained_inventory.OWNERSHIP or resolved["create_cluster"])
         ):
             auth_client.call("authorize", session=http.cookies.get(COOKIE), permission="source.remove", audit=True)
+            if resolved["create_cluster"]:
+                from ..host_registration import esxi_anchor, identity_placement
+
+                archived = retained_inventory.predecessor(jobs, esxi_anchor(preview), site["id"])
+                if not archived or archived["cluster_name"] == payload.name:
+                    return resolved
+                _, previous_id = identity_placement(archived["settings"])
+                try:
+                    retained_inventory.transfer(
+                        jobs,
+                        settings.bootstrap_socket,
+                        preview,
+                        {"site": site, "cluster": {"id": previous_id}},
+                        payload.target,
+                    )
+                except CatalogError:
+                    return resolved
+                resolved["retained_cluster"] = archived["cluster_name"]
+                return resolved
             try:
                 resolved["retained"] = retained_inventory.transfer(
                     jobs, settings.bootstrap_socket, preview, resolved["references"], payload.target

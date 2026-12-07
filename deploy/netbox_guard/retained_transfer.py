@@ -42,12 +42,30 @@ def replace_owner(records, old, new, anchor, kind):
             changed.append(record)
             continue
         require(record.get("type") == "esxi" and record.get("instance") == old)
-        require(record.get("kind") and record.get("external_id"))
+        require(all(isinstance(record.get(field), str) and record[field].strip() for field in ("kind", "external_id")))
         changed.append({**record, "instance": new})
     if kind == "device":
         hosts = [r for r in changed if r.get("type") == "esxi"]
         require(len(hosts) == 1 and hosts[0]["kind"] == "host" and hosts[0]["external_id"] == anchor)
     return changed
+
+
+def original_names(fields, records, old, new):
+    """Move only names attached to a proven ESXi identity, retaining all unrelated names."""
+    names = fields.get("sync_original_names")
+    if not names:
+        return {}
+    require(isinstance(names, dict))
+    result = dict(names)
+    for record in records or []:
+        if record.get("instance") != old:
+            continue
+        key = "esxi/" + old + "/" + record["kind"]
+        target = "esxi/" + new + "/" + record["kind"]
+        require(target not in result)
+        if key in result:
+            result[target] = result.pop(key)
+    return {"sync_original_names": result} if result != names else {}
 
 
 def check_parent(kind, obj, keys, cluster):
@@ -113,7 +131,7 @@ def inspect_inventory(user, request, intent):
             fields = obj.custom_field_data or {}
             records = fields.get("sync_identities")
             updated = replace_owner(records, old, new, request["anchor"], kind)
-            replacements = {}
+            replacements = original_names(fields, records, old, new)
             if records and updated != records:
                 replacements["sync_identities"] = updated
             disk = fields.get("sync_disk_identity") if kind == "disk" else None
@@ -122,7 +140,21 @@ def inspect_inventory(user, request, intent):
                 replacements["sync_disk_identity"] = replace_owner([disk], old, new, request["anchor"], kind)[0]
             if kind == "vm":
                 require(any(item.get("type") == "esxi" for item in updated))
-            evidence.append((kind, obj.pk, str(obj.created), records, disk))
+            parents = {
+                field: getattr(obj, field)
+                for field in (
+                    "cluster_id",
+                    "device_id",
+                    "virtual_machine_id",
+                    "assigned_object_type_id",
+                    "assigned_object_id",
+                    "scope_type_id",
+                    "scope_id",
+                    "site_id",
+                )
+                if hasattr(obj, field)
+            }
+            evidence.append((kind, obj.pk, str(obj.created), records, disk, parents))
             if replacements:
                 require(user.has_perm(f"{obj._meta.app_label}.change_{obj._meta.model_name}", obj), "PERMISSION_DENIED")
                 obj.custom_field_data = {**fields, **replacements}
