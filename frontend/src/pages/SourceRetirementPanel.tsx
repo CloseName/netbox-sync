@@ -11,6 +11,9 @@ import {useResource} from '../ui/useResource';
 import {Alert} from '../ui/primitives';
 
 export function SourceRetirementPanel({source,onRemoved,retained=false,archive=false}:{source:Pick<Source,'source_instance'|'name'>;retained?:boolean;archive?:boolean;onRemoved:(value:SourceLifecycle)=>void}) {
+  const managed=/(?:esxi|proxmox)-svc-[a-f0-9]{16}$/.test(source.source_instance);
+  const [mode,setMode]=useState('local');
+  const access=useRef<HTMLFieldSetElement>(null);
   const navigate=useNavigate();
   const [language]=useLanguage(),t=(en:string,ru:string)=>language==='ru'?ru:en;
   const state=useResource(useCallback(signal=>retained?retainedContext(source.source_instance,signal):sourceLifecycle(source.source_instance,signal),[source.source_instance,retained]));
@@ -46,6 +49,15 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
     return t('The result could not be confirmed. Check the original operation; do not start another removal.','Результат не подтверждён. Проверьте исходную операцию; не начинайте новое удаление.');
   };
   const accept=async(result:Retirement)=>{
+    if(result.safe_code==='HYPERVISOR_UNAVAILABLE'||result.safe_code==='HYPERVISOR_ACCOUNT_REFUSED'){
+      setReview(null);setPending(null);setAttempted(false);state.refresh();
+      setError(result.safe_code==='HYPERVISOR_UNAVAILABLE'
+        ?t('Hypervisor unavailable. Schedule paused. Source retained. Retry removal when reachable.',
+           'Гипервизор недоступен. Расписание остановлено. Source сохранён. Повтори удаление после восстановления связи.')
+        :t('Account removal refused. Check administrator access and account ownership.',
+           'Удаление УЗ отклонено. Проверь доступ администратора и владельца УЗ.'));
+      return;
+    }
     setReview(result);setPending(result.operation_id);
     if(result.state==='READY'||result.state==='BLOCKED'||result.state==='FINALIZED')setAttempted(false);
     if(result.state==='FINALIZED'){
@@ -66,10 +78,20 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
   };
   const confirm=async(resume=false)=>{
     if(busy||!review||!state.data)return;
+    let administrator;
+    if(managed&&review.state==='READY'){
+      const inputs=access.current?.elements;
+      const user=inputs?.namedItem('username') as HTMLInputElement;
+      const password=inputs?.namedItem('password') as HTMLInputElement;
+      const realm=inputs?.namedItem('realm') as HTMLInputElement|null;
+      if(!user?.reportValidity()||!password?.reportValidity()||(realm&&!realm.reportValidity()))return;
+      administrator={mode,realm:realm?.value??'',username:user.value,password:password.value};
+      password.value='';
+    }
     setBusy(true);setError('');setAttempted(true);
     try{await accept(await retirement(source.source_instance,resume?'retirement-resume':'retire',{
       operation_id:review.operation_id,digest:review.digest,confirmed:true,confirmed_source:state.data.display_name,
-      remove_credentials:true},AbortSignal.timeout(175000)));}
+      remove_credentials:true,administrator},AbortSignal.timeout(175000)));}
     catch(e){setReview({...review,state:'UNCERTAIN',safe_code:'RETIREMENT_UNCERTAIN'});setError(errorText(e instanceof RetirementError?e.code:''));state.refresh();}
     finally{setBusy(false);}
   };
@@ -93,7 +115,7 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
   const kinds:Record<string,string>={cluster:t('Cluster','Кластер'),device:t('Host','Хост'),vm:t('VM','ВМ'),
     interface:t('Host interface','Интерфейс хоста'),vminterface:t('VM interface','Интерфейс ВМ'),
     disk:t('Disk','Диск'),ip:t('IP address','IP-адрес'),mac:t('MAC address','MAC-адрес')};
-  if(!retained&&!archive&&state.data&&(state.data.retirement?.queued||state.data.removal_blocker==='SOURCE_OPERATION_ACTIVE'))return <QueuedSourceRemoval source={source.source_instance} name={source.name} lifecycle={state.data}/>;
+  if(!managed&&!retained&&!archive&&state.data&&(state.data.retirement?.queued||state.data.removal_blocker==='SOURCE_OPERATION_ACTIVE'))return <QueuedSourceRemoval source={source.source_instance} name={source.name} lifecycle={state.data}/>;
   return <section className="source-panel"><h3>{archive?t('Close historical registration','Завершить старую регистрацию'):retained?t('Retire retained NetBox objects','Удалить сохранённые объекты NetBox'):t('Source removal','Удаление источника')}</h3>
     <p>{t('Review the exact NetBox objects owned by this source before confirming. Shared catalogs are retained. On completion, source settings, credentials and run history in Sync are removed.',
       'Перед подтверждением проверьте точный список принадлежащих источнику объектов NetBox. Общие справочники сохраняются. После завершения настройки, данные доступа и история этого источника в Sync удаляются.')}</p>
@@ -114,12 +136,23 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
         })}</ul></details>
         {review.manifest.cluster_missing&&<p>{t('The cluster is already absent. No source-related objects were found. Confirmation will check again and finish removing the source from Sync.','Кластер уже отсутствует. Связанных с источником объектов не найдено. После подтверждения сервер повторит проверку и завершит удаление источника из Sync.')}</p>}
         {!archive&&review.manifest.retained_cluster&&<p>{t('The selected cluster is not owned by this source and will be retained.','Выбранный кластер не принадлежит источнику и будет сохранён.')}</p>}
-        {review.state==='READY'&&<p>{archive?t('Close this registration permanently and release its active UUID claim. All NetBox objects below are retained and protected; a new source gets a new Source ID and cannot adopt them. The old execution result remains unchanged.','Завершить регистрацию и освободить активный резерв UUID. Все перечисленные объекты NetBox сохраняются и защищены; новый источник получит новый Source ID без права присвоить их. Исторический результат запусков не меняется.'):retained?t('Only the verified NetBox list will be removed. Source history and exclusively owned local credentials will be removed.','Будет удалён только проверенный список NetBox. История источника и исключительно принадлежащие ему локальные данные доступа будут удалены.'):t('Confirmation stops synchronization and deletes only this verified list. Exclusive local credentials will then be removed. Provider access is not revoked.',
+        {review.state==='READY'&&!managed&&<p>{archive?t('Close this registration permanently and release its active UUID claim. All NetBox objects below are retained and protected; a new source gets a new Source ID and cannot adopt them. The old execution result remains unchanged.','Завершить регистрацию и освободить активный резерв UUID. Все перечисленные объекты NetBox сохраняются и защищены; новый источник получит новый Source ID без права присвоить их. Исторический результат запусков не меняется.'):retained?t('Only the verified NetBox list will be removed. Source history and exclusively owned local credentials will be removed.','Будет удалён только проверенный список NetBox. История источника и исключительно принадлежащие ему локальные данные доступа будут удалены.'):t('Confirmation stops synchronization and deletes only this verified list. Exclusive local credentials will then be removed. Provider access is not revoked.',
           'Подтверждение остановит синхронизацию и удалит только этот проверенный список. Затем будут удалены исключительно принадлежащие источнику локальные данные доступа. Доступ у провайдера не отзывается.')}</p>}
         {pendingResult&&<p role="alert">{t('Removal is in progress. The server checks its result and continues the confirmed operation automatically. You can close this page.',
           'Удаление выполняется. Сервер проверяет результат и автоматически продолжает подтверждённую операцию. Страницу можно закрыть.')}</p>}
         {review.safe_code&&review.state!=='BLOCKED'&&<p role="alert">{errorText(review.safe_code)}</p>}{review.state==='BLOCKED'&&<p role="alert">{errorText(review.safe_code??'RETIREMENT_BLOCKED')}</p>}</>}
       <div className="page-actions"><button onClick={()=>{setOpen(false);trigger.current?.focus();}}>{t('Close','Закрыть')}</button>
+        {managed&&review?.state==='READY'&&!attempted&&<fieldset ref={access} disabled={busy}>
+          <legend>{t('Remove managed netbox-sync account','Удалить сервисную УЗ netbox-sync')}</legend>
+          <label>{t('Sign in with','Вход')}<select value={mode} onChange={e=>setMode(e.target.value)}>
+            <option value="local">{t('Local','Локальная УЗ')}</option>
+            <option value="domain">{t('Domain','Доменная УЗ')}</option>
+          </select></label>
+          {mode==='domain'?<label>Domain / Realm<input name="realm" required/></label>:
+            source.source_instance.includes('proxmox-svc-')&&<label>Realm<select name="realm"><option value="pam">PAM</option><option value="pve">PVE</option></select></label>}
+          <label>{t('Administrator','Администратор')}<input name="username" autoComplete="off" required/></label>
+          <label>{t('Password','Пароль')}<input name="password" type="password" autoComplete="new-password" required/></label>
+        </fieldset>}
         {review?.state==='READY'&&!attempted&&<button className="danger" disabled={busy} onClick={()=>confirm()}>{archive?t('Confirm archive','Подтвердить архивирование'):t('Confirm removal','Подтвердить удаление')}</button>}
         {review?.state==='SUCCEEDED'&&review.remove_credentials===false&&<><p>{t('NetBox removal is confirmed, but the earlier request retained credentials. Confirm exclusive local credential cleanup to finish closing this registration. Shared credentials remain.','Удаление в NetBox подтверждено, но прежний запрос сохранял данные доступа. Подтвердите очистку исключительно принадлежащих источнику локальных данных для завершения регистрации. Общие данные доступа сохраняются.')}</p><button className="danger" disabled={busy} onClick={()=>confirm()}>{t('Confirm credential cleanup','Подтвердить очистку данных доступа')}</button></>}
         {(review?.state==='BLOCKED'||(!review&&error&&!attempted))&&<button disabled={busy} onClick={()=>{

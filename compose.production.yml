@@ -166,6 +166,7 @@ services:
     cap_add: [CHOWN]
     volumes:
       - netbox-sync-lifecycle-socket:/run/netbox-sync-lifecycle
+      - netbox-sync-probe-socket:/run/netbox-sync-probe:ro
       - netbox-sync-retirement-socket:/run/netbox-sync-retirement:ro
       - netbox-sync-broker-socket:/run/netbox-sync-broker:ro
       - ${NETBOX_SYNC_APPLY_LOCK_DIR:-/run/netbox-sync}:/run/netbox-sync-lock

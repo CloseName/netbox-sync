@@ -71,7 +71,80 @@ def install_onboarding_routes(
             recovery_meta = lifecycle_client.recovery(
                 "describe", request.recovery_source, actor_id=http.state.principal["principal_id"]
             )
-        if settings.probe_socket:
+        managed = None
+        if request.admin_mode:
+            from ..registration_namespace import new_source
+            from ..application.onboarding import PendingCredentials
+
+            if not settings.probe_socket:
+                raise AuthError("AUTH_UNAVAILABLE")
+            auth_client.call("authorize", session=session, permission="source.register", audit=True)
+            from ..hypervisor_account import managed_source
+            from ..host_registration import esxi_anchor
+
+            managed = new_source(request.source_type, settings.source_namespace)
+            managed = managed[:-20] + "svc-" + managed[-16:]
+            operation = {"action": "create", "source": managed}
+            if request.source_type == "esxi":
+                if recovery_meta:
+                    if not managed_source(request.recovery_source) or not recovery_meta["host_uuid"]:
+                        raise LifecycleRequestError("SOURCE_RECOVERY_IDENTITY_REVIEW")
+                    managed = request.recovery_source
+                    operation.update(source=managed, anchor=recovery_meta["host_uuid"])
+                else:
+                    observed = remote_test_authorized(
+                        settings.probe_socket, request.credentials(), session, policy["revision"], preview=True
+                    )
+                    onboarding_service.check_provider_identity(request.credentials(), observed)
+                    operation["anchor"] = esxi_anchor(observed)
+            from contextlib import nullcontext
+            from fastapi.responses import JSONResponse
+
+            rotate = request.rotate_source
+            if rotate is not None:
+                if (
+                    not jobs
+                    or not managed_source(rotate)
+                    or rotate[:-16] != managed[:-16]
+                    or (recovery_meta and rotate != managed)
+                ):
+                    raise OnboardingError(ErrorCode.SOURCE_PERMISSION_DENIED)
+                managed = rotate
+                operation.update(source=managed, rotate=True)
+            with jobs.guard(managed) if rotate else nullcontext():
+                if rotate and (jobs.get(managed) or onboarding_service._registry.find(managed)):
+                    raise OnboardingError(ErrorCode.SOURCE_PERMISSION_DENIED)
+                result = remote_test_authorized(
+                    settings.probe_socket,
+                    request.credentials(),
+                    session,
+                    policy["revision"],
+                    preview=True,
+                    account=operation,
+                )
+            if "existing_collector" in result:
+                existing = result["existing_collector"]
+                if not managed_source(existing) or existing[:-16] != managed[:-16]:
+                    raise OnboardingError(ErrorCode.SOURCE_PERMISSION_DENIED)
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "error": {
+                            "code": "COLLECTOR_EXISTS",
+                            "source": existing,
+                        }
+                    },
+                )
+            collector = PendingCredentials(**result["collector"])
+            preview = result["inventory"]
+            if collector.managed_source != managed:
+                raise AuthError("AUTH_UNAVAILABLE")
+            token = (
+                onboarding_service.accept_recovery_credentials(collector, preview, managed, operation["anchor"])
+                if recovery_meta
+                else onboarding_service.accept_checked_credentials(collector, preview)
+            )
+        elif settings.probe_socket:
             preview = remote_test_authorized(
                 settings.probe_socket,
                 request.credentials(),
@@ -146,7 +219,7 @@ def install_onboarding_routes(
             suggested_source_instance=(
                 request.registration_resume.source_instance
                 if request.registration_resume
-                else new_source(request.source_type, settings.source_namespace)
+                else managed or new_source(request.source_type, settings.source_namespace)
             ),
         )
 

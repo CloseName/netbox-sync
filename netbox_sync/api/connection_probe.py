@@ -71,7 +71,9 @@ def probe_proxmox(credentials, host, context, getter=https_get):
         raise OnboardingError(ErrorCode.SOURCE_CONNECTION_FAILED)
 
 
-def probe_esxi(credentials, host, context, getter=https_get, connector=None, disconnecter=None, preview=False):
+def probe_esxi(
+    credentials, host, context, getter=https_get, connector=None, disconnecter=None, preview=False, account_action=None
+):
     """Bound version GET explicitly, then Connect (not SmartConnect) for SOAP login/read/logout."""
     from pyVim.connect import Connect, Disconnect  # pylint: disable=import-outside-toplevel
     from pyVmomi.VmomiSupport import GetServiceVersions, versionIdMap  # pylint: disable=import-outside-toplevel
@@ -104,6 +106,8 @@ def probe_esxi(credentials, host, context, getter=https_get, connector=None, dis
         content = service.RetrieveContent()
         if content is None or not getattr(content, "about", None):
             raise OnboardingError(ErrorCode.SOURCE_CONNECTION_FAILED)
+        if account_action:
+            return account_action(content)
         if preview:
             from ..source_preview import esxi
 
@@ -132,7 +136,7 @@ def bound_http_reads():
     http.client.HTTPResponse.read = read
 
 
-def execute(credentials, policy, preview=False, destination_only=False):
+def execute(credentials, policy, preview=False, destination_only=False, account=None):
     """Resolve once; pin all subsequent DNS calls inside this isolated process."""
     port = credentials.api_port
     host, address = policy.resolve(credentials.address, port)
@@ -142,6 +146,28 @@ def execute(credentials, policy, preview=False, destination_only=False):
 
     context = source_context(credentials.verify_ssl)
     with pinned_dns(host, address, port):
+        if account:
+            from ..hypervisor_account import ExistingCollector, change_account
+
+            try:
+                service = change_account(credentials, host, context, account)
+            except ExistingCollector as existing:
+                return {"existing_collector": existing.args[0]}
+            if service is None:
+                return {"removed": True}
+            try:
+                if service.source_type == "proxmox":
+                    from ..source_preview import proxmox
+
+                    probe_proxmox(service, host, context)
+                    inventory = proxmox(service, host, context, https_get)
+                else:
+                    inventory = probe_esxi(service, host, context, preview=True)
+                return {"inventory": inventory, "collector": asdict(service)}
+            except Exception:
+                if not account.get("rotate"):
+                    change_account(credentials, host, context, {**account, "action": "remove"})
+                raise
         if credentials.source_type == "proxmox":
             probe_proxmox(credentials, host, context)
             if preview:
@@ -153,7 +179,14 @@ def execute(credentials, policy, preview=False, destination_only=False):
 
 
 def run_connection_test(
-    credentials, policy=None, popen=subprocess.Popen, *, child_uid=None, preview=False, destination_only=False
+    credentials,
+    policy=None,
+    popen=subprocess.Popen,
+    *,
+    child_uid=None,
+    preview=False,
+    destination_only=False,
+    account=None,
 ):
     """Kill/reap probe on whole-operation timeout, including DNS and initial TLS probe."""
     # Credentials use stdin only, never argv/environment/disk. No production DSN
@@ -170,6 +203,7 @@ def run_connection_test(
             "policy": asdict(policy or EgressPolicy()),
             "preview": preview,
             "destination_only": destination_only,
+            **({"account": account} if account else {}),
         }
     ).encode()
     identity = {} if child_uid is None else {"user": child_uid, "group": child_uid, "extra_groups": []}
@@ -232,6 +266,7 @@ def main():
             EgressPolicy(**payload["policy"]),
             payload.get("preview", False),
             payload.get("destination_only", False),
+            **({"account": payload["account"]} if payload.get("account") else {}),
         )
         result = {"ok": True}
         if preview is not None:

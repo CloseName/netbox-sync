@@ -21,6 +21,9 @@ class RegistrationResume(PublicModel):
 class ConnectionRequest(PublicModel):
     """Credentials are accepted only in JSON bodies, never URL parameters."""
 
+    admin_mode: Literal["local", "domain"] | None = None
+    rotate_source: str | None = Field(default=None, max_length=63)
+    realm: str = Field(default="", max_length=128)
     registration_resume: RegistrationResume | None = None
     recovery_source: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
     preview: bool = Field(default=False, strict=True)
@@ -47,7 +50,15 @@ class ConnectionRequest(PublicModel):
         if self.registration_resume and self.recovery_source:
             raise ValueError("Registration continuation cannot restore a removed source")
         values = [self.username.get_secret_value(), self.secret.get_secret_value()]
-        if self.source_type == "proxmox":
+        if self.rotate_source is not None and not self.admin_mode:
+            raise ValueError("Administrator login required")
+        if self.admin_mode:
+            from ..hypervisor_account import login
+
+            if self.token_id or not self.verify_ssl or self.registration_resume or not self.preview:
+                raise ValueError("Invalid managed onboarding")
+            login(self.source_type, self.admin_mode, values[0], self.realm)
+        elif self.source_type == "proxmox":
             if self.token_id is None:
                 raise ValueError("Token name required")
             values.append(self.token_id.get_secret_value())
@@ -64,11 +75,16 @@ class ConnectionRequest(PublicModel):
 
     def credentials(self):
         """Create ephemeral internal values, never a public response."""
+        from ..hypervisor_account import login
+
+        username = self.username.get_secret_value()
+        if self.admin_mode:
+            username = login(self.source_type, self.admin_mode, username, self.realm)
         return PendingCredentials(
             self.source_type,
             self.address,
             self.verify_ssl,
-            self.username.get_secret_value(),
+            username,
             self.token_id.get_secret_value() if self.token_id else "",
             self.secret.get_secret_value(),
             port=self.port,
