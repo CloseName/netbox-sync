@@ -12,7 +12,7 @@ LAYOUTS = {
     ("nat", "port_forwards"): "interface transport source_endpoint destination_endpoint redirect descr",
     ("nat", "one_to_one"): "interface external source destination translation_mode descr",
     ("nat", "outbound"): "interface transport source_endpoint destination_endpoint translation descr",
-    ("interfaces", "interfaces"): "descr name device address",
+    ("interfaces", "interfaces"): "descr name device status address",
     ("interfaces", "vlans"): "name tag parent descr",
     ("routing", "gateways"): "name interface gateway monitor descr",
     ("routing", "groups"): "name item trigger descr",
