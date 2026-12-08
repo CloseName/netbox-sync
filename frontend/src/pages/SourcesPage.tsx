@@ -285,6 +285,7 @@ export function SourcesPage() {
           {tab === "Overview" && (
             <>
               <h2>{tr("Source overview")}{" "}</h2>
+              <SourceNote key={detail.source_instance} source={detail.source_instance} />
               <div className="source-panels">
                 <section className="source-panel"><h3>{language==='ru'?'Сервер':'Server'}</h3><p>{detail.address}</p><details><summary>{tr("Technical details")}</summary><code>{detail.source_instance}</code></details></section>
                 <section className="source-panel">
@@ -581,7 +582,6 @@ function SourceConfiguration({
   })).filter(group => group.fields.length > 0);
   return (
     <>
-      <SourceNote key={s.source_instance} source={s.source_instance}/>
       <h2>{tr("Configuration")}{" "}</h2>
       <p className="muted">
         {tr("Read-only source configuration. Credentials and stable identity are protected.")}{" "}</p><p>{tr('Changing an existing connection address or credential is not yet supported in the web interface. Do not remove and recreate a source to rotate credentials.')}</p>
