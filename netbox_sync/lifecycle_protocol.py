@@ -277,6 +277,10 @@ def _handle_source_controls(lifecycle, secrets, retirement, source, request):
             return save(lifecycle, source, request["revision"], request["discovery_id"], request["mapping"])
         except (ValueError, TypeError, KeyError):
             raise LifecycleError("REQUEST_INVALID") from None
+    if request.get("action") == "save_note":
+        if set(request) != {"action", "source_instance", "revision", "note"}:
+            raise LifecycleError("REQUEST_INVALID")
+        return lifecycle.save_note(source, request["revision"], request["note"])
     if request.get("action") == "rename_source":
         if (
             set(request) != {"action", "source_instance", "revision", "name"}

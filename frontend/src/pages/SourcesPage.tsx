@@ -1,6 +1,7 @@
 import {LifecycleResolution} from '../components/LifecycleResolution';
 import {RunReconciliation} from '../components/RunReconciliation';
 import {TeamEditor} from '../components/SourceTeams';
+import {SourceNote} from '../components/SourceNote';
 import {usePermission, usePrincipal} from '../AuthGate';
 import {SourceMappingEditor} from '../components/SourceMappingEditor';
 import {SourceNameEditor} from '../components/SourceNameEditor';
@@ -284,6 +285,7 @@ export function SourcesPage() {
           {tab === "Overview" && (
             <>
               <h2>{tr("Source overview")}{" "}</h2>
+              <SourceNote key={detail.source_instance} source={detail.source_instance} />
               <div className="source-panels">
                 <section className="source-panel"><h3>{language==='ru'?'Сервер':'Server'}</h3><p>{detail.address}</p><details><summary>{tr("Technical details")}</summary><code>{detail.source_instance}</code></details></section>
                 <section className="source-panel">

@@ -1,4 +1,5 @@
 export interface SourceLifecycle {
+  note?: string;
   archive_mode?: 'FULL_DELETE'|'LEGACY_RETAIN'|null;
   retirement?: {queued?:boolean;archive_required?:boolean;operation_id: string; state: "WAITING"|"SENDING"|"UNCERTAIN"|"SUCCEEDED"|"FINALIZED"|"BLOCKED"} | null;
   removal_blocker?: "SOURCE_APPLY_UNCONFIRMED" | "SOURCE_OPERATION_ACTIVE" | "SOURCE_RETIREMENT_PENDING" | null;

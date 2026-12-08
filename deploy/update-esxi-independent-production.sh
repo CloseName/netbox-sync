@@ -65,7 +65,7 @@ for name in api proxy; do
     done
     [[ $health == healthy ]]
 done
-docker exec netbox-sync-api python -B -c "from netbox_sync.application.sync_plan import PLANNER_VERSION; assert PLANNER_VERSION == 'web-5a-21'"
+docker exec netbox-sync-api python -B -c "from netbox_sync.application.sync_plan import PLANNER_VERSION; assert PLANNER_VERSION == 'web-5a-22'"
 "${https[@]}"
 stage=scheduler
 if [[ $was_active == active ]]; then systemctl start "$timer"; fi

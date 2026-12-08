@@ -138,7 +138,10 @@ export function AddSourcePage() {
         ...(access!=='existing' ? {admin_mode:access,realm:String(data.get("realm")??"")} : type === "proxmox"
           ? { token_id: String(data.get("token_id")) }
           : {}),
-      });
+      }, source => mounted.current && window.confirm(t(
+        `Managed account for ${source} already exists on ${connection.address}. Replace its ${type==='esxi'?'password':'inventory API token'} and reconnect? The old credential will stop working.`,
+        `На ${connection.address} уже есть сервисная учётная запись ${source}. Заменить ${type==='esxi'?'пароль':'API-токен inventory'} и подключиться? Старые реквизиты перестанут действовать.`
+      )));
       if(!mounted.current){void cancelOnboarding(result.onboarding_token).catch(()=>{});return;}
       const secret=form.elements.namedItem('secret') as HTMLInputElement|null;if(secret)secret.value='';setHasSecret(false);setShowSecret(false);
       go(2);
@@ -186,7 +189,7 @@ export function AddSourcePage() {
         device_type_slug:firstType.slug,cluster_type_slug:refs.cluster_type.slug,references:refs,host_types:draft.host_types};
       const result = await registerSource({
         ...metadata,
-        automatic_placement:true,create_cluster:!!draft.create_cluster,registration_id:draft.registration_id,
+        retained_digest:draft.retained_digest,automatic_placement:true,create_cluster:!!draft.create_cluster,registration_id:draft.registration_id,
         source_type: type,
         ...connection,
         onboarding_token: token,
@@ -367,8 +370,8 @@ export function AddSourcePage() {
         </form>
       ) : (
         <form noValidate onSubmit={register} className="source-form wizard-form">
-          {managed&&token&&<p role="status">{t('Read-only account created and verified. Confirm placement to add the host.',
-            'Сервисная УЗ создана и проверена. Подтверди размещение для добавления хоста.')}</p>}
+          {managed&&token&&<p role="status">{t('Read-only access verified. Confirm placement to add the host.',
+            'Доступ сервисной учётной записи проверен. Подтверди размещение для добавления хоста.')}</p>}
           {preview&&step===2&&<fieldset disabled={busy}><SourcePlacement wizard receipt={token} preview={preview} draft={draft} setDraft={value=>{setDraft(value);setReview(false);}} language={language}/>
           {canAssignTeam&&<section className="wizard-section"><h2>{t('Team','Команда')}</h2>
             {teams.error&&<p role="alert">{t('Teams could not be loaded. You can add the source without a team.','Не удалось загрузить команды. Можно добавить источник без команды.')}</p>}
@@ -381,6 +384,7 @@ export function AddSourcePage() {
           <h2>{draft.name}</h2><p>{connection.address} · {type==='esxi'?'VMware ESXi':'Proxmox VE'}</p><dl className="source-facts">{Object.entries(draft.references).map(([kind,row])=><div key={kind}><dt>{({site:t('Site','Площадка'),cluster:t('Cluster','Кластер'),platform:t('Platform','Платформа'),device_role:t('Device role','Роль устройства'),cluster_type:t('Cluster type','Тип кластера')} as Record<string,string>)[kind]}</dt><dd>{row.name}</dd></div>)}</dl>
           {preview?.hosts.map(h=><p key={h.id}>{h.name||h.id} → {draft.host_types[h.id]?.manufacturer?.name} / {draft.host_types[h.id]?.name}</p>)}
           {canAssignTeam&&<p>{t('Team','Команда')}: {team?teams.data?.teams[team]?.name:t('No team','Без команды')}</p>}
+          {draft.retained_digest&&<p role="status">{t('Confirm transfer of the reviewed objects to this source. The archived connection stays closed.','Подтвердите передачу проверенных объектов этому источнику. Архивное подключение останется закрытым.')}</p>}
           {draft.create_cluster&&<p><strong>{t('Will create cluster: ','Будет создан кластер: ')}{draft.name}</strong></p>}
           <p>{t('The source will be added. VM synchronization will not start.','Источник будет добавлен. Синхронизация виртуальных машин не начнётся.')}</p>
 
@@ -389,7 +393,7 @@ export function AddSourcePage() {
             <p>{t('Enable a schedule explicitly in the source settings after registration.','Расписание можно явно включить в настройках источника после регистрации.')}</p>
             <div className="page-actions"><button type="button" onClick={()=>go(2)}>{t("Back","Назад")}</button>
             <button className="primary" disabled={busy||uncertain}>
-              {busy ? tr("Registering…") : t("Add source","Добавить источник")}
+              {busy ? tr("Registering…") : draft.retained_digest ? t("Confirm restoration","Подтвердить восстановление") : t("Add source","Добавить источник")}
             </button></div>
           </fieldset>}
         </form>

@@ -147,9 +147,12 @@ def execute(credentials, policy, preview=False, destination_only=False, account=
     context = source_context(credentials.verify_ssl)
     with pinned_dns(host, address, port):
         if account:
-            from ..hypervisor_account import change_account
+            from ..hypervisor_account import ExistingCollector, change_account
 
-            service = change_account(credentials, host, context, account)
+            try:
+                service = change_account(credentials, host, context, account)
+            except ExistingCollector as existing:
+                return {"existing_collector": existing.args[0]}
             if service is None:
                 return {"removed": True}
             try:
@@ -162,7 +165,8 @@ def execute(credentials, policy, preview=False, destination_only=False, account=
                     inventory = probe_esxi(service, host, context, preview=True)
                 return {"inventory": inventory, "collector": asdict(service)}
             except Exception:
-                change_account(credentials, host, context, {**account, "action": "remove"})
+                if not account.get("rotate"):
+                    change_account(credentials, host, context, {**account, "action": "remove"})
                 raise
         if credentials.source_type == "proxmox":
             probe_proxmox(credentials, host, context)

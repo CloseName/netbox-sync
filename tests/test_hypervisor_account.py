@@ -4,9 +4,51 @@ from unittest.mock import Mock
 import pytest
 
 from netbox_sync.api.onboarding_dto import ConnectionRequest
-from netbox_sync.hypervisor_account import esxi_account, login, pve_account, revoke
+from netbox_sync.hypervisor_account import ExistingCollector, esxi_account, login, pve_account, revoke
 from netbox_sync.application.onboarding import OnboardingError
 from netbox_sync.application.observability import ErrorCode
+
+
+def test_existing_esxi_account_needs_explicit_confirmation_and_matching_marker():
+    pytest.importorskip("pyVmomi")
+    marker = "NetBoxSync-esxi-svc-0123456789abcdef"
+    content = Mock(about=Record(apiType="HostAgent", version="8.0"))
+    content.userDirectory.RetrieveUserGroups.return_value = [Record(principal="netbox-sync", fullName=marker)]
+    auth = content.authorizationManager
+    auth.roleList = [Record(system=True, roleId=-2, name="ReadOnly")]
+    auth.RetrieveAllPermissions.return_value = []
+    with pytest.raises(ExistingCollector):
+        esxi_account(content, marker, False)
+    with pytest.raises(PermissionError):
+        esxi_account(content, marker[:-1] + "1", False, rotate=True)
+    content.accountManager.UpdateUser.assert_not_called()
+    password = esxi_account(content, marker, False, rotate=True)
+    assert content.accountManager.UpdateUser.call_args.kwargs["user"].password == password
+    content.accountManager.CreateUser.assert_not_called()
+    content.accountManager.RemoveUser.assert_not_called()
+    auth.RetrieveAllPermissions.return_value = [Record(principal="netbox-sync", group=False, roleId=-1)]
+    with pytest.raises(PermissionError):
+        esxi_account(content, marker, False, rotate=True)
+    assert content.accountManager.UpdateUser.call_count == 1
+
+
+def test_proxmox_confirmation_reissues_only_owned_token():
+    marker = "NetBoxSync-proxmox-svc-0123456789abcdef"
+    initial = [{"version": "9.0"}, [{"userid": "netbox-sync@pve", "comment": marker}]]
+    check = Mock(side_effect=initial)
+    with pytest.raises(ExistingCollector):
+        pve_account(check, marker, False)
+    assert all(c.args[0] == "GET" for c in check.call_args_list)
+    foreign = Mock(side_effect=initial + [[{"tokenid": "inventory", "comment": "unmanaged"}]])
+    with pytest.raises(PermissionError):
+        pve_account(foreign, marker, False, rotate=True)
+    assert all(c.args[0] == "GET" for c in foreign.call_args_list)
+    call = Mock(side_effect=initial + [[{"tokenid": "inventory", "comment": marker}],
+                                      None, None, {"value": "new"}, None])
+    assert pve_account(call, marker, False, rotate=True) == "new"
+    assert [c.args for c in call.call_args_list if c.args[0] == "DELETE"] == [
+        ("DELETE", "/access/users/netbox-sync@pve/token/inventory")
+    ]
 
 
 @pytest.mark.parametrize(

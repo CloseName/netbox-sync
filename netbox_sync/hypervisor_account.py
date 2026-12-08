@@ -55,31 +55,60 @@ def pve_session(admin, host, context):
     return call
 
 
-def pve_account(call, marker, remove):
+class ExistingCollector(Exception):
+    """Return only a validated installation-local identifier to the confirmation UI."""
+
+
+def check_owner(owner, marker, rotate):
+    if not isinstance(owner, str) or not owner.startswith("NetBoxSync-"):
+        raise PermissionError()
+    source = owner.removeprefix("NetBoxSync-")
+    if not managed_source(source) or owner[:-16] != marker[:-16]:
+        raise PermissionError()
+    if not rotate:
+        raise ExistingCollector(source)
+    if owner != marker:
+        raise PermissionError()
+
+
+def pve_account(call, marker, remove, rotate=False):
     if int(call("GET", "/version")["version"].split(".")[0]) < 9:
         raise ValueError("Unsupported Proxmox version")
     users = call("GET", "/access/users")
     current = next((u for u in users if u["userid"] == PVE_USER), None)
     path = "/access/users/" + PVE_USER
-    if current is not None:
-        if current.get("comment") != marker or not remove:
+    if remove:
+        if current is None:
+            return None
+        if current.get("comment") != marker:
             raise PermissionError()
         call("DELETE", path)
         return None
-    if remove:
-        return None
-    call("POST", "/access/users", userid=PVE_USER, comment=marker, enable=1)
+    if current is not None:
+        check_owner(current.get("comment"), marker, rotate)
+        tokens = call("GET", path + "/token")
+        for token in tokens:
+            if token["tokenid"] == "inventory":
+                if token.get("comment") != marker:
+                    raise PermissionError()
+                call("DELETE", path + "/token/inventory")
+                break
+    elif rotate:
+        raise PermissionError()
+    else:
+        call("POST", "/access/users", userid=PVE_USER, comment=marker, enable=1)
     try:
         call("PUT", "/access/acl", path="/", users=PVE_USER, roles="PVEAuditor", propagate=1)
         token = call("POST", path + "/token/inventory", privsep=1, comment=marker)
         call("PUT", "/access/acl", path="/", tokens=PVE_USER + "!inventory", roles="PVEAuditor", propagate=1)
         return token["value"]
     except Exception:
-        call("DELETE", path)
+        if current is None:
+            call("DELETE", path)
         raise
 
 
-def esxi_account(content, marker, remove):
+def esxi_account(content, marker, remove, rotate=False):
     from pyVmomi import vim
 
     if content.about.apiType != "HostAgent" or int(content.about.version.split(".")[0]) < 6:
@@ -89,25 +118,38 @@ def esxi_account(content, marker, remove):
         domain=None, searchStr=ESXI_USER, exactMatch=True, findUsers=True, findGroups=False
     )
     if users:
-        if len(users) != 1 or users[0].principal != ESXI_USER or users[0].fullName != marker or not remove:
+        if len(users) != 1 or users[0].principal != ESXI_USER:
             raise PermissionError()
-        manager.RemoveUser(userName=ESXI_USER)
+        if remove:
+            if users[0].fullName != marker:
+                raise PermissionError()
+            manager.RemoveUser(userName=ESXI_USER)
+            return None
+        check_owner(users[0].fullName, marker, rotate)
+    elif remove:
         return None
-    if remove:
-        return None
+    elif rotate:
+        raise PermissionError()
     roles = [role for role in content.authorizationManager.roleList if role.system and role.name == "ReadOnly"]
     if len(roles) != 1:
         raise PermissionError()
     password = "Aa7!" + secrets.token_urlsafe(24)
     spec = vim.host.LocalAccountManager.AccountSpecification(id=ESXI_USER, password=password, description=marker)
-    manager.CreateUser(user=spec)
+    if users:
+        permissions = content.authorizationManager.RetrieveAllPermissions()
+        if any(p.principal == ESXI_USER and not p.group and p.roleId != roles[0].roleId for p in permissions):
+            raise PermissionError()
+        manager.UpdateUser(user=spec)
+    else:
+        manager.CreateUser(user=spec)
     try:
         permission = vim.AuthorizationManager.Permission(
             principal=ESXI_USER, group=False, roleId=roles[0].roleId, propagate=True
         )
         content.authorizationManager.SetEntityPermissions(entity=content.rootFolder, permission=[permission])
     except Exception:
-        manager.RemoveUser(userName=ESXI_USER)
+        if not users:
+            manager.RemoveUser(userName=ESXI_USER)
         raise
     return password
 
@@ -120,8 +162,9 @@ def change_account(admin, host, context, operation):
         raise PermissionError()
     marker = "NetBoxSync-" + source
     remove = operation["action"] == "remove"
+    rotate = operation.get("rotate") is True
     if admin.source_type == "proxmox":
-        secret = pve_account(pve_session(admin, host, context), marker, remove)
+        secret = pve_account(pve_session(admin, host, context), marker, remove, rotate)
         username, token = PVE_USER, "inventory"
     else:
 
@@ -131,7 +174,7 @@ def change_account(admin, host, context, operation):
 
             if not remove and esxi_anchor(esxi(content)) != operation.get("anchor"):
                 raise PermissionError()
-            return esxi_account(content, marker, remove)
+            return esxi_account(content, marker, remove, rotate)
 
         secret = probe_esxi(admin, host, context, account_action=checked_esxi)
         username, token = ESXI_USER, ""

@@ -294,6 +294,24 @@ class GuardClient:
             raise GuardTransportError("GUARD_RESPONSE_INVALID")
         return value
 
+    def transfer_retained(self, body):
+        """Only an exact committed receipt may unblock the local continuation."""
+        value = self._request("POST", "sources/retained-transfer/", body)
+        if body["digest"] is None:
+            counts = value.get("counts")
+            if (
+                value.get("status") != "REVIEWED"
+                or not isinstance(counts, dict)
+                or not set(counts).issubset(RESOURCES)
+                or counts.get("device") != 1
+                or any(type(n) is not int or n < 1 for n in counts.values())
+                or not re.fullmatch("[0-9a-f]{64}", str(value.get("digest")))
+            ):
+                raise GuardTransportError("GUARD_RESPONSE_INVALID")
+        elif value != {"status": "TRANSFERRED", "digest": body["digest"]}:
+            raise GuardTransportError("GUARD_RESPONSE_UNCONFIRMED", uncertain=True)
+        return value
+
     def namespace_state(self, source):
         """Read an exact source-namespace state only after capability confirmation."""
 

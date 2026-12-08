@@ -91,3 +91,20 @@ def test_memory_units_and_route_tab_selection():
     assert 'resource=abc' in value['network_tab_url'] and 'q=10.160' in value['network_tab_url']
     tabs(value, {'q': '10.160', 'routing_tab': 'networks'})
     assert value['routing_tab'] == 'networks'
+
+
+def test_server_networks_preserve_distinct_ports_and_provider_scopes():
+    display = importlib.import_module(package.__name__ + '.provider_card_display')
+    snapshot = dict(identity=dict(kind='dedicated'), sections={
+        'networks': {'data': [{'uuid': 'n', 'vlan': 100}]},
+        'ports': {'data': [{'uuid': 'a', 'networks': [{'uuid': 'n'}, {'uuid': 'n'}]},
+                           {'uuid': 'b', 'networks': [{'uuid': 'n'}]}]},
+        'public_ips': {'data': [{'ip': '192.0.2.1', 'network_uuid': 'p'}]},
+        'private_ips': {'data': [{'ip': '10.0.0.1', 'subnet_uuid': 's'}]},
+        'private_subnets': {'data': [{'uuid': 's', 'gateway': '10.0.0.254', 'network_uuid': 'n'}]},
+    })
+    assert [(r['port'], r['vlan']) for r in display.server_networks(snapshot)] == [('a', 100), ('b', 100)]
+    details = display.address_details(snapshot)
+    assert details['10.0.0.1'][0]['gateway'] == '10.0.0.254'
+    assert details['10.0.0.1'][0]['network'] == 'n'
+    assert details['192.0.2.1'][0]['scope'] != details['10.0.0.1'][0]['scope']

@@ -229,6 +229,13 @@ class SourceAudit(GuardView):
         return Response(audit_source(request.user,body['nonce'],source))
 
 
+class RetainedTransfer(GuardView):
+    def post(self, request):
+        from ..retained_transfer import transfer
+        body = _body(request, ('previous', 'target', 'anchor', 'cluster_id', 'operation_id', 'digest'))
+        return Response(transfer(request.user, body))
+
+
 class ArchiveReview(GuardView):
     def post(self,request):
         from ..source_closure import review_archive

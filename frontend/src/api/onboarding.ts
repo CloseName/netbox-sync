@@ -53,11 +53,12 @@ export class SourceConnectionError extends Error {
 export interface ConnectionInput {
   source_type: 'proxmox' | 'esxi'; address: string; verify_ssl: boolean; port?: number;
   username: string; secret: string; token_id?: string; admin_mode?: "local"|"domain"; realm?: string; preview?: boolean; recovery_source?:string;
+  rotate_source?: string;
   registration_resume?:{source_instance:string;registration_id:string};
 }
 
 export interface RegistrationInput {
-  automatic_placement?:boolean;create_cluster?:boolean; registration_id?:string;
+  retained_digest?:string;automatic_placement?:boolean;create_cluster?:boolean; registration_id?:string;
   onboarding_token: string; source_type: 'proxmox' | 'esxi'; address: string; verify_ssl: boolean; port?: number;
   source_instance: string; name: string; sync_interval_seconds: number;
   site_slug: string; cluster_name: string; platform_slug: string; device_role_slug: string;
@@ -74,6 +75,9 @@ async function post(path: string, payload: ConnectionInput | RegistrationInput |
   } catch { if(path==='/api/v1/sources')throw new RegistrationFailure('REGISTRATION_UNCERTAIN',true);throw new Error('Request failed or timed out. Registration outcome may require operator review.'); }
   if (!response.ok) {
     let detail:any;try{detail=(await response.clone().json())?.error;}catch{}
+    if(response.status===409 && detail?.code==='COLLECTOR_EXISTS' && typeof detail.source==='string'){
+      throw new ExistingCollector(detail.source);
+    }
     if(typeof detail?.code==='string'&&Object.hasOwn(hostRegistrationMessages,detail.code)){
       const source=typeof detail.existing_source==='string'&&/^[a-z0-9][a-z0-9._-]{1,62}$/.test(detail.existing_source)?detail.existing_source:null;
       const conflicts:HostConflict[]=Array.isArray(detail.conflicts)?detail.conflicts.slice(0,100).filter((row:any)=>row&&typeof row.source_instance==='string'&&/^[a-z0-9][a-z0-9._-]{1,62}$/.test(row.source_instance)&&['REGISTERED','REMOVED'].includes(row.state)).map((row:any)=>({source_instance:row.source_instance,state:row.state})):[];
@@ -149,7 +153,17 @@ export async function catalog(kind:string,search:string,offset:number,signal:Abo
  return value;
  } finally {activeCatalog--;catalogQueue.shift()?.();}
 }
-export async function inspectConnection(input:ConnectionInput):Promise<{onboarding_token:string;preview:SourcePreview;suggested_source_instance:string;expires_in_seconds?:number}>{
+class ExistingCollector extends Error {}
+
+export async function inspectConnection(input:ConnectionInput, confirmRotation?:(source:string)=>boolean):Promise<{onboarding_token:string;preview:SourcePreview;suggested_source_instance:string;expires_in_seconds?:number}>{
+ if(input.admin_mode && confirmRotation){
+   try {
+     return await inspectConnection(input);
+   } catch(error) {
+     if(!(error instanceof ExistingCollector) || !confirmRotation(error.message)) throw error;
+     return inspectConnection({...input,rotate_source:error.message});
+   }
+ }
  const value=await post('/api/v1/sources/test-connection',{...input,preview:true}) as {onboarding_token:string;preview:SourcePreview;suggested_source_instance:string};
  if(!value||typeof value.onboarding_token!=='string'||!value.preview||!Array.isArray(value.preview.hosts)||!value.preview.hosts.length||value.preview.hosts.length>16)throw new Error('Host information is unavailable; no source was registered.');
  return value;
@@ -165,6 +179,6 @@ export async function checkDestination(input:{source_type:'esxi'|'proxmox';addre
 }
 
 
-export async function resolvePlacement(input:{prepare?:boolean;onboarding_token:string;name:string;site_id?:number;host_types?:Record<string,CatalogItem>}):Promise<any>{
+export async function resolvePlacement(input:{target?:string;prepare?:boolean;onboarding_token:string;name:string;site_id?:number;host_types?:Record<string,CatalogItem>}):Promise<any>{
  return post('/api/v1/sources/resolve-placement',input);
 }

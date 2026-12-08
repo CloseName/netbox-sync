@@ -38,6 +38,27 @@ def test_endpoint_not_first_vmknic_and_idempotent_native_assignment(fake_netbox)
     assert fake_netbox.mutations == []
 
 
+@pytest.mark.parametrize("prefix", [25, 32])
+def test_reuse_same_host_selectel_allocation(fake_netbox, prefix):
+    hosts, config = prepared(fake_netbox)
+    device = fake_netbox.dcim.devices.all()[0]
+    fake_netbox.dcim.interfaces.add(id=44, device=device.id, name="Selectel allocations", type="virtual")
+    fake_netbox.ipam.ip_addresses.add(
+        id=77, address=f"198.51.100.10/{prefix}", assigned_object_type="dcim.interface",
+        assigned_object_id=44, vrf=None, description="preserve",
+    )
+    before = deepcopy(fake_netbox.ipam.ip_addresses.get(id=77).serialize())
+    fake_netbox.clear_mutations()
+    assert build_runtime_plan(fake_netbox, hosts, config).apply_allowed
+    assert not fake_netbox.mutations
+    execute_esxi_runtime(fake_netbox, hosts, config, confirmed=True)
+    assert device.primary_ip4 == 77
+    assert fake_netbox.ipam.ip_addresses.get(id=77).serialize() == before
+    fake_netbox.clear_mutations()
+    apply_esxi_primary(fake_netbox, hosts)
+    assert not fake_netbox.mutations
+
+
 def test_dns_address_recorded_on_native_ip(fake_netbox):
     hosts, config = prepared(fake_netbox)
     hosts[0].connection_management = None
@@ -223,3 +244,30 @@ def test_primary_assignment_refuses_ambiguity_before_any_write(fake_netbox, mode
     with pytest.raises(HostPrimaryIPConflict, match=message):
         apply_esxi_primary(fake_netbox, hosts)
     assert fake_netbox.mutations == []
+
+
+def test_proxmox_uses_source_endpoint_without_moving_provider_ip(fake_netbox):
+    from tests.test_host_apply_preflight_contract import prepared as prepare_proxmox
+    from netbox_sync.netbox_apply import apply_hosts
+    from netbox_sync.netbox_metadata import build_device_custom_fields
+    from types import SimpleNamespace
+
+    config, hosts = prepare_proxmox(fake_netbox)
+    host = hosts[0]
+    select_endpoint([host], SimpleNamespace(address="10.20.30.10"))
+    fields = build_device_custom_fields(host, {
+        "selectel_refs": [{"provider": "selectel"}],
+        "selectel_inventory": {"native_fields": ["primary_ip4_id"]},
+        "operator_note": "keep",
+    })
+    device = fake_netbox.dcim.devices.add(id=91, name="server", custom_fields=fields, site=1)
+    fake_netbox.dcim.interfaces.add(id=92, name="Selectel allocations", device=91, type="virtual")
+    fake_netbox.ipam.ip_addresses.add(id=93, address="10.20.30.10/32", assigned_object_type="dcim.interface",
+                                     assigned_object_id=92, vrf=None)
+    apply_hosts(fake_netbox, [host], config, confirmed=True)
+    assert device.primary_ip4 == 93
+    assert device.custom_fields["operator_note"] == "keep"
+    assert [(ip.id, ip.assigned_object_id) for ip in fake_netbox.ipam.ip_addresses.all()] == [(93, 92)]
+    fake_netbox.clear_mutations()
+    apply_hosts(fake_netbox, [host], config, confirmed=True)
+    assert not fake_netbox.mutations
