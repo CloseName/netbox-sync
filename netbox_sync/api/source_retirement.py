@@ -3,7 +3,7 @@
 from uuid import UUID
 from typing import Literal
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import SecretStr, BaseModel, ConfigDict, Field, StrictBool, field_validator
 from ..auth_policy import AuthError
 
 
@@ -20,6 +20,14 @@ class Review(Status):
     revision: str = Field(pattern="^[a-f0-9]{64}$")
 
 
+class Administrator(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["local", "domain"]
+    realm: str = Field(default="", max_length=128)
+    username: SecretStr = Field(repr=False, exclude=True, min_length=1, max_length=128)
+    password: SecretStr = Field(repr=False, exclude=True, min_length=1, max_length=4096)
+
+
 class Confirm(Status):
     """Confirm reviewed retirement evidence, source name and credential-cleanup choice."""
 
@@ -27,6 +35,7 @@ class Confirm(Status):
     confirmed: Literal[True]
     confirmed_source: str = Field(min_length=1, max_length=200)
     remove_credentials: StrictBool = True
+    administrator: Administrator | None = Field(default=None, repr=False, exclude=True)
 
     @field_validator("confirmed", mode="before")
     @classmethod
@@ -67,7 +76,7 @@ def admin(http):
     return actor
 
 
-def routes(lifecycle):
+def routes(lifecycle, auth_client=None):
     """Build administrator-only retirement review, confirmation, resume and status endpoints."""
 
     router = APIRouter(prefix="/api/v1/sources")
@@ -116,6 +125,26 @@ def routes(lifecycle):
             "review", source, operation_id=str(payload.operation_id), actor_id=admin(http), revision=payload.revision
         )
 
+    def removal_access(payload, http):
+        from .auth import COOKIE
+
+        admin(http)
+        access = payload.administrator
+        if not access:
+            return {}
+        session = http.cookies.get(COOKIE)
+        policy = auth_client.call("probe.policy", session=session)
+        return {
+            "account_access": {
+                "mode": access.mode,
+                "realm": access.realm,
+                "username": access.username.get_secret_value(),
+                "password": access.password.get_secret_value(),
+                "session": session,
+                "revision": policy["revision"],
+            }
+        }
+
     @router.post("/{source}/retire")
     def execute(source: str, payload: Confirm, http: Request):
         return lifecycle.retirement(
@@ -126,6 +155,7 @@ def routes(lifecycle):
             digest=payload.digest,
             confirmed_source=payload.confirmed_source,
             remove_credentials=payload.remove_credentials,
+            **removal_access(payload, http),
         )
 
     @router.post("/{source}/retirement-resume")
@@ -138,6 +168,7 @@ def routes(lifecycle):
             digest=payload.digest,
             confirmed_source=payload.confirmed_source,
             remove_credentials=payload.remove_credentials,
+            **removal_access(payload, http),
         )
 
     @router.post("/{source}/retirement-status")

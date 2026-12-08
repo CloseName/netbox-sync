@@ -279,6 +279,29 @@ with override_settings(PLUGINS_CONFIG=config):
         ProviderInventory.objects.update_or_create(provider_key=binding.provider_key, defaults=dict(account=network_account,
             observed_at=timezone.now(), evidence_digest='b'*64, snapshot=value))
         request = dict(account=network_account, routing_context='public-global', targets=[dict(device_id=host.pk, provider_key=binding.provider_key)])
+        if cycle == 0:
+            from netbox_guard.provider_components import apply as apply_components
+            from netbox_guard.dedicated_networks import ports
+            with transaction.atomic():
+                fresh_server = copy.deepcopy(value)
+                sections = fresh_server['sections']
+                sections['resource'] = {'status': 'collected', 'data': {'uuid': 'server-a'}}
+                second_network = dict(sections['networks']['data'][0], uuid='local-a', network_type='local')
+                sections['networks']['data'].append(second_network)
+                sections['ports']['data'][0]['networks'] = list(sections['networks']['data'])
+                sections['public_ips']['data'][1].update(subnet_uuid='single', subnet='8.8.4.6/32')
+                sections['public_subnets']['data'].append(dict(uuid='single', subnet='8.8.4.6/32', network_uuid='inet-a'))
+                host.custom_field_data = dict(host.custom_field_data or {}, selectel_inventory=fresh_server)
+                for _ in range(2):
+                    apply_components(admin, binding, host, fresh_server)
+                    links = ports(admin, host)
+                    assert len(links) == 2 and len({port['vlan_url'] for port in links}) == 2
+                    assert Prefix.objects.filter(prefix='8.8.4.6/32', vrf=None).count() == 1
+                    assert host.primary_ip4_id == preserved_ip.pk
+                    assert Interface.objects.filter(device=host).count() == 2
+                assert not Prefix.objects.get(pk=preserved_prefix.pk).vlan_id
+                transaction.set_rollback(True)
+            host.refresh_from_db()
         before = ipam_review(admin, request); run_nonce = uuid4()
         ipam_apply(admin, run_nonce, request, before['fingerprint'])
         mapping_ids = list(ProviderNetworkLink.objects.filter(binding=binding).values_list('native_id', flat=True))

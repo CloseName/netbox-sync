@@ -47,6 +47,8 @@ export function AddSourcePage() {
   const validation=useFormValidation(language);
   const t = (en: string, ru: string) => language === "ru" ? ru : en;
   const [type, setType] = useState<"proxmox" | "esxi">(memory?.type??saved?.type??"proxmox");
+  const [access,setAccess]=useState<'existing'|'local'|'domain'>('existing');
+  const managed=access!=='existing';
   const [connection, setConnection] = useState(memory?.connection??saved?.connection??{
     address: "",
     port: 8006,
@@ -121,6 +123,10 @@ export function AddSourcePage() {
     setExistingSource(null);setHostConflicts([]);setRemovedSource(false);
     const form = event.currentTarget;
     const data = new FormData(form);
+    if(managed) {
+      const input = form.elements.namedItem("secret") as HTMLInputElement;
+      input.value=""; setHasSecret(false); setShowSecret(false);
+    }
     setBusy(true);
     setError(""); setExistingSource(null); setConnectionCode(null);
     try {
@@ -129,15 +135,18 @@ export function AddSourcePage() {
         ...connection,
         username: String(data.get("username")),
         secret: String(data.get("secret")),
-        ...(type === "proxmox"
+        ...(access!=='existing' ? {admin_mode:access,realm:String(data.get("realm")??"")} : type === "proxmox"
           ? { token_id: String(data.get("token_id")) }
           : {}),
-      });
+      }, source => mounted.current && window.confirm(t(
+        `Managed account for ${source} already exists on ${connection.address}. Replace its ${type==='esxi'?'password':'inventory API token'} and reconnect? The old credential will stop working.`,
+        `На ${connection.address} уже есть сервисная учётная запись ${source}. Заменить ${type==='esxi'?'пароль':'API-токен inventory'} и подключиться? Старые реквизиты перестанут действовать.`
+      )));
       if(!mounted.current){void cancelOnboarding(result.onboarding_token).catch(()=>{});return;}
       const secret=form.elements.namedItem('secret') as HTMLInputElement|null;if(secret)secret.value='';setHasSecret(false);setShowSecret(false);
       go(2);
       setExpiresAt(Number.isFinite(result.expires_in_seconds)?Date.now()+result.expires_in_seconds!*1000:null);setToken(result.onboarding_token);setPreview(result.preview);setReview(false);
-      setDraft(d=>({...d,source_instance:d.source_instance||result.suggested_source_instance,name:d.name||result.preview.name||connection.address,host_types:Object.fromEntries(Object.entries(d.host_types).filter(([id])=>result.preview.hosts.some(h=>h.id===id&&preview?.hosts.some(old=>old.id===id&&old.model===h.model&&old.manufacturer===h.manufacturer))))}));
+      setDraft(d=>({...d,source_instance:managed?result.suggested_source_instance:d.source_instance||result.suggested_source_instance,name:d.name||result.preview.name||connection.address,host_types:Object.fromEntries(Object.entries(d.host_types).filter(([id])=>result.preview.hosts.some(h=>h.id===id&&preview?.hosts.some(old=>old.id===id&&old.model===h.model&&old.manufacturer===h.manufacturer))))}));
     } catch (failure) {
       if(failure instanceof HostRegistrationFailure){setLegacyReview(['HOST_REGISTRY_REVIEW_REQUIRED','HOST_SOURCE_ARCHIVE_REQUIRED','HOST_ARCHIVE_RECHECK_REQUIRED'].includes(failure.code));setHostConflicts(failure.conflicts);setExistingSource(failure.source);setRemovedSource(failure.code==='HOST_SOURCE_REMOVED');}
       if(failure instanceof SourceConnectionError)setConnectionCode(failure.code);
@@ -239,7 +248,13 @@ export function AddSourcePage() {
       )}
       {canRecover&&removedSource&&existingSource&&type==='esxi'&&<SourceRecovery key={existingSource+':'+recoveryGeneration} source={existingSource}
         readCredentials={()=>{const form=sourceForm.current;if(!form||!validation.validate(form))return null;
-          const data=new FormData(form);return {source_type:'esxi',...connection,username:String(data.get('username')),secret:String(data.get('secret'))};}}
+          const data=new FormData(form);
+          if(managed){
+            const input=form.elements.namedItem('secret') as HTMLInputElement;
+            input.value='';setHasSecret(false);
+          }
+          return {source_type:'esxi',...connection,username:String(data.get('username')),secret:String(data.get('secret')),
+            ...(access==='existing'?{}:{admin_mode:access,realm:String(data.get('realm')??'')})};}}
         clearSecret={()=>{const input=sourceForm.current?.elements.namedItem('secret') as HTMLInputElement|null;if(input)input.value='';setHasSecret(false);setShowSecret(false);}}
         busyChanged={value=>{setBusyAction('recovery');setBusy(value);}}
         done={source=>{setRestored(true);setCreated(source);}}/>}
@@ -258,7 +273,7 @@ export function AddSourcePage() {
                   onChange={(event) => {
                     const nextType = event.target.value as typeof type;
                     event.currentTarget.form?.reset();setHasSecret(false);setShowSecret(false);
-                    setType(nextType);setIdentity({user:'',token:'',edited:false,parsed:false});
+                    setAccess("existing");setType(nextType);setIdentity({user:'',token:'',edited:false,parsed:false});
                     setDraft(d=>({...d,references:Object.fromEntries(d.references.site?[['site',d.references.site]]:[]),host_types:{}}));
                     setConnection(c=>({...c,port:nextType==='proxmox'?8006:443}));
                   }}
@@ -305,7 +320,26 @@ export function AddSourcePage() {
             <p className="muted">
               {t('Credentials apply only to this source. ', 'Данные доступа относятся только к этому источнику. ')}
             </p>
-            <div className="form-grid">
+            <label>{t('Sign in with','Способ входа')}
+              <select value={access} onChange={e=>{
+                setAccess(e.target.value as typeof access);
+                setIdentity({user:'',token:'',edited:false,parsed:false});
+                setHasSecret(false);setShowSecret(false);
+                if(e.target.value!=='existing')setConnection(c=>({...c,verify_ssl:true}));
+              }}>
+                <option value="existing">{t('Existing collector','Готовая сервисная УЗ')}</option>
+                <option value="local">{t('Local administrator','Локальная УЗ администратора')}</option>
+                <option value="domain">{t('Domain administrator','Доменная УЗ администратора')}</option>
+              </select>
+            </label>
+            {managed ? <div key={access} className="form-grid">
+              <p>{t('A one-time administrator login creates a read-only account. Verified TLS required.',
+                'Вход администратора однократный. Создадим УЗ только для чтения. Требуется проверка TLS.')}</p>
+              {access==='domain'?<label>{type==='esxi'?'AD domain':'LDAP / AD realm'}<input name="realm" required /></label>
+                :type==='proxmox'&&<label>Realm<select name="realm"><option value="pam">PAM</option><option value="pve">PVE</option></select></label>}
+              <label>{t('Administrator login','Логин администратора')}<input name="username" required autoComplete="off"/></label>
+              <label>{tr("Password")}<input name="secret" type="password" required autoComplete="new-password" onChange={e=>setHasSecret(!!e.target.value)}/></label>
+            </div> : (<div className="form-grid">
               <div>
                 <CredentialField label={type === "proxmox" ? tr("Token user (user@realm)") : tr("Username")} autoComplete="section-source-access username" name="username" required aria-describedby="source-user-hint" value={identity.user} onChange={e=>setIdentity(old=>type==='proxmox'?updateTokenUser(old,e.target.value):{...old,user:e.target.value})} />
                 <small id="source-user-hint">{type === 'proxmox' ? t('Include your actual realm, e.g. netbox-sync@pve. You can paste user@realm!token here; the two fields are separated explicitly.', 'Укажите свой realm, например netbox-sync@pve. Здесь можно вставить user@realm!token — идентификатор будет разделён на два поля.') : t('Local ESXi user, e.g. netbox-sync.', 'Локальный пользователь ESXi, например netbox-sync.')}</small>
@@ -327,15 +361,17 @@ export function AddSourcePage() {
 
                 <small id="source-secret-hint">{type === 'proxmox' ? t('The value saved at token issuance; not the user password.', 'Значение, сохранённое при выдаче токена; не пароль пользователя.') : t('Separate password for this host’s account.', 'Отдельный пароль пользователя на этом хосте.')}</small>
               </div>
-            </div>
+            </div>)}
             <details className="source-access-help"><summary>{t('If access is blocked by policy','Если доступ запрещён политикой')}</summary><p>{t('The server checks every resolved address before authentication. A policy denial is not a password error. Existing deployment restrictions remain in force; Test Connection does not change them.', 'Сервер проверяет все полученные адреса до входа. Запрет политики не означает ошибку пароля. Действующие ограничения установки сохраняются; проверка подключения их не изменяет.')}</p><p>{t('For a denied public destination, use the separate permission action below the error. The server checks administrator permissions; host-managed limits may require a one-time transition by the host operator.', 'Для запрещённого публичного назначения используйте отдельное разрешение под сообщением об ошибке. Сервер проверяет права администратора; ограничения сервера могут требовать однократного перехода, выполняемого его оператором.')}</p></details>
-            <button className="primary" disabled={busy}>
-              {busy ? tr("Testing…") : t("Continue","Продолжить")}
+            <button className="primary" disabled={busy||(managed&&!connection.verify_ssl)}>
+              {busy ? tr("Testing…") : managed?t("Create read-only account and check access","Создать УЗ и проверить доступ"):t("Continue","Продолжить")}
             </button>
           </fieldset>
         </form>
       ) : (
         <form noValidate onSubmit={register} className="source-form wizard-form">
+          {managed&&token&&<p role="status">{t('Read-only access verified. Confirm placement to add the host.',
+            'Доступ сервисной учётной записи проверен. Подтверди размещение для добавления хоста.')}</p>}
           {preview&&step===2&&<fieldset disabled={busy}><SourcePlacement wizard receipt={token} preview={preview} draft={draft} setDraft={value=>{setDraft(value);setReview(false);}} language={language}/>
           {canAssignTeam&&<section className="wizard-section"><h2>{t('Team','Команда')}</h2>
             {teams.error&&<p role="alert">{t('Teams could not be loaded. You can add the source without a team.','Не удалось загрузить команды. Можно добавить источник без команды.')}</p>}

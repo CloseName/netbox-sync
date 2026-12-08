@@ -12,6 +12,8 @@ def snapshot_record(preview, previous=None, now=None):
         raise ValueError('All configured interfaces must match before saving')
     value = {key: deepcopy(preview[key]) for key in
              ('vm_id', 'version', 'collected_at', 'interfaces', 'vlans', 'unmapped_runtime_devices', 'unmatched_vm_interfaces')}
+    if preview.get('assigned_openvpn'):
+        value['assigned_openvpn'] = deepcopy(preview['assigned_openvpn'])
     value['schema'] = SCHEMA
     stamp = datetime.fromisoformat(value['collected_at'].replace('Z', '+00:00'))
     if stamp.tzinfo is None:
@@ -57,3 +59,12 @@ def panel(value):
             notes=[])
     except (KeyError, TypeError, AttributeError):
         return invalid
+
+def tunnel_assignments(network, offset):
+    """Only configured TUN observations have a row. Never issue native adapter IDs."""
+    for order, item in enumerate(network.get('assigned_openvpn', []), offset + 1):
+        config, live = item['configuration'], item['runtime']
+        status = live.get('status') or ('UP' if live['admin_up'] else 'DOWN')
+        yield dict(order=order, name=[config['id']], descr=[config['name']],
+                   device=[config['device']], address=[a['address'] for a in live['addresses']],
+                   enabled=['yes' if config['enabled'] else 'no'], status=[status], mtu=[str(live['mtu'])])

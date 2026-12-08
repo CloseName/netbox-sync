@@ -157,7 +157,7 @@ class RetirementJournal:
                 (operation, source, actor, revision, guard_instance, Jsonb(plan)),
             ).fetchone()
 
-    def begin(self, source, operation, actor, digest, confirmed_source, remove_credentials):
+    def begin(self, source, operation, actor, digest, confirmed_source, remove_credentials, *, account_access=None):
         """Recheck consent and blockers before marking a reviewed operation as sending."""
 
         if type(remove_credentials) is not bool:
@@ -223,6 +223,21 @@ class RetirementJournal:
                     and previous["receipt"].get("generation_closed") is not True
                 ):
                     raise LifecycleError("SOURCE_RETIREMENT_PENDING")
+            from .hypervisor_account import managed_source, revoke
+
+            if managed_source(source):
+                if not account_access or not remove_credentials:
+                    raise LifecycleError("RETIREMENT_BLOCKED")
+                failure = revoke(row, account_access)
+                if failure:
+                    if failure == "HYPERVISOR_UNAVAILABLE":
+                        connection.execute(
+                            sql.SQL("UPDATE {} SET sync_enabled=false WHERE source_instance=%s").format(
+                                self.store.table("sources")
+                            ),
+                            (source,),
+                        )
+                    return {**record, "safe_code": failure}, False
             if record["plan"]["remote"]["manifest"].get("format") == 4:
                 connection.execute(
                     sql.SQL(

@@ -125,7 +125,7 @@ def _match_preview_interfaces(configured, runtime, targets):
     """Preserve configured order and the existing priority of matching issues."""
     runtime_macs = Counter(row["mac"] for row in runtime.values() if row["mac"])
     seen_ids, seen_devices = set(), set()
-    rows, issues = [], []
+    rows, issues, tunnels = [], [], []
     for entry in configured:
         selected = _configured_interface(entry)
         device = selected["device"]
@@ -136,6 +136,7 @@ def _match_preview_interfaces(configured, runtime, targets):
         live = runtime.get(device)
         # OpenVPN TUN devices have no guest Ethernet adapter to bind in NetBox.
         if live and live["mac"] is None and live.get("openvpn_tun") and re.fullmatch(r"ovpn[sc][0-9]+", device):
+            tunnels.append({"configuration": selected, "runtime": live})
             continue
         matches = targets.get(live["mac"], []) if live else []
         if live is None:
@@ -160,7 +161,7 @@ def _match_preview_interfaces(configured, runtime, targets):
         )
     if not rows:
         fail()
-    return rows, issues, {row["configuration"]["device"] for row in rows}
+    return rows, issues, tunnels, {row["configuration"]["device"] for row in rows}
 
 
 def _preview_vlans(vlans):
@@ -258,7 +259,7 @@ def build_preview(snapshot, inventory, vm_id):
     if not isinstance(vlans, list) or len(vlans) > 512 or not isinstance(inventory, list) or len(inventory) > 512:
         fail()
     targets, target_ids = _preview_targets(inventory, vm_id)
-    rows, issues, seen_devices = _match_preview_interfaces(configured, runtime, targets)
+    rows, issues, tunnels, seen_devices = _match_preview_interfaces(configured, runtime, targets)
     clean_vlans = _preview_vlans(vlans)
     return {
         "schema": "netbox-sync.pfsense.preview.v1",
@@ -267,6 +268,7 @@ def build_preview(snapshot, inventory, vm_id):
         "collected_at": stamp,
         "version": version,
         "interfaces": rows,
+        **({"assigned_openvpn": tunnels} if tunnels else {}),
         "vlans": clean_vlans,
         "issues": issues,
         "all_interfaces_matched": not issues,

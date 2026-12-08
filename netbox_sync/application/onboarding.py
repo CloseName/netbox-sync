@@ -39,6 +39,7 @@ class PendingCredentials:
     token_id: str
     secret: str
     port: int | None = None
+    managed_source: str = ""
 
     def __post_init__(self):
         source_port(self.source_type, self.port)
@@ -110,7 +111,8 @@ class EphemeralOnboardingStore:
                 raise OnboardingError(ErrorCode.ONBOARDING_TOKEN_INVALID)
             credentials = item[1]
             if (
-                credentials.source_type != request.source_type
+                (credentials.managed_source and credentials.managed_source != request.source_instance)
+                or credentials.source_type != request.source_type
                 or credentials.address != request.address
                 or credentials.verify_ssl != request.verify_ssl
                 or credentials.api_port != source_port(request.source_type, request.port)
@@ -184,8 +186,9 @@ class SourceOnboardingService:
         tester(credentials)
         return self._pending.issue(credentials)
 
-    def accept_checked_credentials(self, credentials, preview=None):
-        """Retain credentials only after the trusted probe transport succeeded."""
+    def check_provider_identity(self, credentials, preview):
+        """Check existing host reservations before creating a collector."""
+
         check = getattr(self._registry, "check_provider_identity", None)
         if check is not None:
             if credentials.source_type == "esxi" and (not preview or preview.get("provider") != "esxi"):
@@ -193,6 +196,10 @@ class SourceOnboardingService:
 
                 raise HostRegistrationConflict("HOST_IDENTITY_UNAVAILABLE")
             check(preview)
+
+    def accept_checked_credentials(self, credentials, preview=None):
+        """Retain credentials only after the trusted probe transport succeeded."""
+        self.check_provider_identity(credentials, preview)
         return self._pending.issue(credentials, preview)
 
     def accept_registration_resume(self, credentials, preview, source, operation, actor):
@@ -374,7 +381,8 @@ class SourceOnboardingService:
         source_view({**request.__dict__, "enabled": True, "sync_enabled": False, "legacy_identity_owner": False})
         credentials = self._pending.consume(request.onboarding_token)
         if (
-            credentials.source_type != request.source_type
+            (credentials.managed_source and credentials.managed_source != request.source_instance)
+            or credentials.source_type != request.source_type
             or credentials.address != request.address
             or credentials.verify_ssl != request.verify_ssl
             or credentials.api_port != source_port(request.source_type, request.port)
