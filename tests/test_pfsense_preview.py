@@ -124,3 +124,38 @@ def test_assigned_openvpn_tun_is_not_a_vm_adapter():
     snapshot["runtime"]["ifconfig"] += "\tgroups: tun openvpn\n"
     with pytest.raises(SnapshotError):
         build_preview(snapshot, [], 2609)
+
+def test_only_configured_openvpn_is_projected_alongside_four_adapters():
+    from datetime import datetime
+    from pathlib import Path
+    from runpy import run_path
+    module = run_path(str(Path(__file__).parents[1] / "deploy/netbox_guard/pfsense_network.py"))
+    snapshot_record = module["snapshot_record"]
+    tunnel_assignments = module["tunnel_assignments"]
+
+    snapshot, inventory = sample()
+    configured = snapshot["configuration"]["interfaces"]
+    for i in range(1, 4):
+        mac = f"02:00:00:00:00:0{i}"
+        configured.append(dict(configured[0], id=f"opt{i}", device=f"em{i}"))
+        inventory.append(dict(inventory[0], id=17+i, mac=mac))
+        snapshot["runtime"]["ifconfig"] += f"em{i}: flags=1<UP> metric 0 mtu 1500\n\tether {mac}\n"
+    configured.append(dict(configured[0], id="opt4", device="ovpns7", name="OVPNCLOUD"))
+    for i in range(1, 8):
+        snapshot["runtime"]["ifconfig"] += (
+            f"ovpns{i}: flags=1<UP> metric 0 mtu 1500\n\tgroups: tun openvpn\n"
+            f"\tinet 10.1.{i}.1 netmask 0xffffff00\n"
+        )
+    preview = build_preview(snapshot, inventory, 2609)
+    network = snapshot_record(preview, now=datetime.fromisoformat(snapshot["collected_at"]))
+    assert len(network["interfaces"]) == 4
+    rows = list(tunnel_assignments(network, 4))
+    assert len(rows) == 1
+    assert rows[0]["order"] == 5
+    assert rows[0]["descr"] == ["OVPNCLOUD"]
+    assert rows[0]["device"] == ["ovpns7"]
+    assert rows[0]["name"] == ["opt4"]
+    assert rows[0]["status"] == ["UP"]
+    assert rows[0]["address"] == ["10.1.7.1/24"]
+    assert "native_interface_id" not in rows[0]
+    assert list(tunnel_assignments({}, 4)) == []

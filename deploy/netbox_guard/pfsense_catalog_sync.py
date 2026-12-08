@@ -47,6 +47,9 @@ def project(vm):
             for field in ('mtu', 'status'):
                 if runtime.get(field) is not None:
                     groups['interfaces']['interfaces'][-1][field] = [str(runtime[field])]
+        from .pfsense_network import tunnel_assignments
+        assignments = groups['interfaces']['interfaces']
+        assignments.extend(tunnel_assignments(network, len(assignments)))
         for number, vlan in enumerate(network.get('vlans', []), 1):
             groups['interfaces']['vlans'].append(dict(order=number, name=[vlan['device']],
                 parent=[vlan['parent']], tag=[str(vlan['tag'])], descr=[vlan['description']]))
