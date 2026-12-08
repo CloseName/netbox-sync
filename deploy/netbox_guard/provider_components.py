@@ -6,7 +6,7 @@ from django.utils import timezone
 from datetime import timedelta
 from virtualization.models import VMInterface, VirtualDisk
 from dcim.models import Interface
-from ipam.models import IPAddress, VRF, Prefix
+from ipam.models import IPAddress, VRF, Prefix, VLAN, VLANGroup
 from .models import ProviderCreatedObject, ProviderFieldClaim, ProviderInventory
 from .provider_policy import digest
 from .provider_creation import create_native
@@ -53,7 +53,7 @@ def apply(user, binding, target, snapshot):
             if obj is None or obj.created != proof.object_created:
                 notes.append('component_recreated'); return None
             access(user, obj, 'view')
-            if model not in (VRF, Prefix) and proof.resource_key != key:
+            if model not in (VRF, Prefix, VLAN, VLANGroup) and proof.resource_key != key:
                 notes.append('component_owner_conflict'); return None
             if values(obj, proof.projection_values) != proof.projection_values:
                 notes.append('component_edited'); return None
@@ -116,6 +116,10 @@ def apply(user, binding, target, snapshot):
                      assigned_object_type_id=ContentType.objects.get_for_model(Interface).pk,
                      assigned_object_id=nic.pk), existing)
             if address: candidates.append(address)
+
+        if snapshot.get('identity', {}).get('kind') == 'dedicated':
+            from .dedicated_networks import project_allocations
+            project_allocations(user, snapshot, candidates, ensure)
 
     if binding.resource == 'vm':
         identity = snapshot['identity']

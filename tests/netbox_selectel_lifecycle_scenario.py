@@ -273,16 +273,67 @@ with override_settings(PLUGINS_CONFIG=config):
         ident = dict(account=network_account, kind='dedicated', native_id='server-a', project='', region='')
         spec = dict(resource='device', object_id=host.pk, identity=ident, serial=None, reason='test network cycle', evidence_digest='a'*64)
         apply_binding(admin, uuid4(), spec, review_binding(admin, spec)['fingerprint'])
+        host.refresh_from_db()  # apply_binding saved refs and summary through a separate ORM instance.
         binding = ProviderBinding.objects.get(account=network_account)
         value = snap(); value['identity'] = ident
         value['sections']['public_ips']['data'].append(dict(value['sections']['public_ips']['data'][0], uuid='second', ip='8.8.4.6'))
         ProviderInventory.objects.update_or_create(provider_key=binding.provider_key, defaults=dict(account=network_account,
             observed_at=timezone.now(), evidence_digest='b'*64, snapshot=value))
         request = dict(account=network_account, routing_context='public-global', targets=[dict(device_id=host.pk, provider_key=binding.provider_key)])
+        if cycle == 0:
+            from netbox_guard.provider_components import apply as apply_components
+            from netbox_guard.dedicated_networks import ports
+            with transaction.atomic():
+                fresh_server = copy.deepcopy(value)
+                sections = fresh_server['sections']
+                sections['resource'] = {'status': 'collected', 'data': {'uuid': 'server-a'}}
+                second_network = dict(sections['networks']['data'][0], uuid='local-a', network_type='local')
+                sections['networks']['data'].append(second_network)
+                sections['ports']['data'][0]['networks'] = list(sections['networks']['data'])
+                sections['public_ips']['data'][1].update(subnet_uuid='single', subnet='8.8.4.6/32')
+                sections['public_subnets']['data'].append(dict(uuid='single', subnet='8.8.4.6/32', network_uuid='inet-a'))
+                from netbox_guard.inventory_service import _write_claims
+                _write_claims(host, binding, {'claims': {}}, {'custom_fields.selectel_inventory': fresh_server},
+                              str(admin.pk), uuid4(), 'c'*64, 'b'*64, 'test dedicated projection')
+                for _ in range(2):
+                    apply_components(admin, binding, host, fresh_server)
+                    links = ports(admin, host)
+                    assert len(links) == 2 and len({port['vlan_url'] for port in links}) == 2
+                    assert Prefix.objects.filter(prefix='8.8.4.6/32', vrf=None).count() == 1
+                    assert host.primary_ip4_id == preserved_ip.pk
+                    assert Interface.objects.filter(device=host).count() == 2
+                assert not Prefix.objects.get(pk=preserved_prefix.pk).vlan_id
+                transaction.set_rollback(True)
+            host.refresh_from_db()
+            binding.refresh_from_db()
         before = ipam_review(admin, request); run_nonce = uuid4()
         ipam_apply(admin, run_nonce, request, before['fingerprint'])
+        host.refresh_from_db()
+        binding.refresh_from_db()
         mapping_ids = list(ProviderNetworkLink.objects.filter(binding=binding).values_list('native_id', flat=True))
         created_ip = IPAddress.objects.get(address='8.8.4.6/29')
+        from netbox_guard.dedicated_networks import enrich, related
+        from netbox_guard.provider_card_display import address_details
+        from django.template.loader import get_template
+        value['sections']['public_ips']['data'][0]['gateway'] = '8.8.4.1'
+        rows = [dict(address='8.8.4.2', facts=address_details(value)['8.8.4.2'])]
+        context = enrich(admin, host, value, rows)
+        assert rows[0]['ip_id'] == preserved_ip.pk
+        assert rows[0]['facts'][0]['prefix_id'] == preserved_prefix.pk
+        assert rows[0]['facts'][0]['vlan']['url'] == context['provider_links'][0]['vlan_url']
+        assert context['interfaces_url'].endswith('/interfaces/')
+        with transaction.atomic():
+            from netbox_guard.inventory_service import _write_claims
+            _write_claims(host, binding, {'claims': {}}, {'custom_fields.selectel_inventory': value},
+                          str(admin.pk), uuid4(), 'c'*64, 'b'*64, 'test native navigation')
+            for native in (preserved_ip, preserved_prefix):
+                allocations = related(admin, native)
+                assert any(item['device'].pk == host.pk for item in allocations)
+                html = get_template('netbox_guard/related_allocations.html').render({'allocations': allocations})
+                assert '8.8.4.1' in html and preserved_prefix.get_absolute_url() in html
+            transaction.set_rollback(True)
+        host.refresh_from_db()
+        binding.refresh_from_db()
         # Unfenced ordinary SQL still cannot remove claims or receipts.
         try:
             with transaction.atomic(): ProviderNetworkLink.objects.filter(binding=binding).delete()

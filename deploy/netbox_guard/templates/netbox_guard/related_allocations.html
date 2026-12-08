@@ -1,0 +1,3 @@
+{% for panel in allocations %}
+  {% include "netbox_guard/provider_card.html" with provider_addresses=panel.provider_addresses provider_links=panel.provider_links interfaces_url=panel.interfaces_url device=panel.device only %}
+{% endfor %}
