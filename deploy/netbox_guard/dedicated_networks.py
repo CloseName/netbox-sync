@@ -1,5 +1,5 @@
 """Read-only navigation over Selectel evidence, with NetBox object permissions."""
-from ipaddress import ip_address, ip_network
+from ipaddress import ip_address, ip_interface, ip_network
 from dcim.models import Device, Interface
 from ipam.models import IPAddress, Prefix, VLAN, VLANGroup
 from django.urls import reverse
@@ -110,7 +110,7 @@ def related(user, obj):
         if identity.get('kind') != 'dedicated' or not identity.get('account'):
             continue
         rows = [dict(address=address, facts=facts) for address, facts in address_details(snapshot).items()
-                if kind != 'ipaddress' or address == str(obj.address.ip)]
+                if kind != 'ipaddress' or address == str(ip_interface(str(obj.address)).ip)]
         data = enrich(user, device, snapshot, rows)
         for row in rows:
             row['facts'] = [f for f in row['facts'] if (
