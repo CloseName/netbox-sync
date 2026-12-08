@@ -291,7 +291,9 @@ with override_settings(PLUGINS_CONFIG=config):
                 sections['ports']['data'][0]['networks'] = list(sections['networks']['data'])
                 sections['public_ips']['data'][1].update(subnet_uuid='single', subnet='8.8.4.6/32')
                 sections['public_subnets']['data'].append(dict(uuid='single', subnet='8.8.4.6/32', network_uuid='inet-a'))
-                host.custom_field_data = dict(host.custom_field_data or {}, selectel_inventory=fresh_server)
+                from netbox_guard.inventory_service import _write_claims
+                _write_claims(host, binding, {'claims': {}}, {'custom_fields.selectel_inventory': fresh_server},
+                              str(admin.pk), uuid4(), 'c'*64, 'b'*64, 'test dedicated projection')
                 for _ in range(2):
                     apply_components(admin, binding, host, fresh_server)
                     links = ports(admin, host)
@@ -302,6 +304,7 @@ with override_settings(PLUGINS_CONFIG=config):
                 assert not Prefix.objects.get(pk=preserved_prefix.pk).vlan_id
                 transaction.set_rollback(True)
             host.refresh_from_db()
+            binding.refresh_from_db()
         before = ipam_review(admin, request); run_nonce = uuid4()
         ipam_apply(admin, run_nonce, request, before['fingerprint'])
         mapping_ids = list(ProviderNetworkLink.objects.filter(binding=binding).values_list('native_id', flat=True))
@@ -317,8 +320,9 @@ with override_settings(PLUGINS_CONFIG=config):
         assert rows[0]['facts'][0]['vlan']['url'] == context['provider_links'][0]['vlan_url']
         assert context['interfaces_url'].endswith('/interfaces/')
         with transaction.atomic():
-            host.custom_field_data = dict(host.custom_field_data or {}, selectel_inventory=value)
-            host.save(update_fields=['custom_field_data'])
+            from netbox_guard.inventory_service import _write_claims
+            _write_claims(host, binding, {'claims': {}}, {'custom_fields.selectel_inventory': value},
+                          str(admin.pk), uuid4(), 'c'*64, 'b'*64, 'test native navigation')
             for native in (preserved_ip, preserved_prefix):
                 allocations = related(admin, native)
                 assert any(item['device'].pk == host.pk for item in allocations)
@@ -326,6 +330,7 @@ with override_settings(PLUGINS_CONFIG=config):
                 assert '8.8.4.1' in html and preserved_prefix.get_absolute_url() in html
             transaction.set_rollback(True)
         host.refresh_from_db()
+        binding.refresh_from_db()
         # Unfenced ordinary SQL still cannot remove claims or receipts.
         try:
             with transaction.atomic(): ProviderNetworkLink.objects.filter(binding=binding).delete()
