@@ -1,0 +1,7 @@
+{% extends "dcim/device/interfaces.html" %}
+{% block content %}
+  {{ block.super }}
+  {% if provider_links %}
+    {% include "netbox_guard/provider_card.html" with provider_links=provider_links only %}
+  {% endif %}
+{% endblock %}

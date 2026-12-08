@@ -108,3 +108,31 @@ def test_server_networks_preserve_distinct_ports_and_provider_scopes():
     assert details['10.0.0.1'][0]['gateway'] == '10.0.0.254'
     assert details['10.0.0.1'][0]['network'] == 'n'
     assert details['192.0.2.1'][0]['scope'] != details['10.0.0.1'][0]['scope']
+
+
+def test_same_vid_preserves_two_scoped_network_links():
+    display = importlib.import_module(package.__name__ + '.provider_card_display')
+    snapshot = dict(identity=dict(kind='dedicated'), sections={
+        'ports': {'data': [{'uuid': 'a', 'port_name': 'ge-1/0/5', 'networks': [
+            {'uuid': 'public', 'network_type': 'inet', 'vlan': 1608},
+            {'uuid': 'private', 'network_type': 'local', 'vlan': 1608}]}]}})
+    mappings = {'public': {'vid': 1608, 'url': '/one/'}, 'private': {'vid': 1608, 'url': '/two/'}}
+    rows = display.link_ports(snapshot, mappings)
+    assert [(r['kind'], r['vlan_url']) for r in rows] == [('inet', '/one/'), ('local', '/two/')]
+    del mappings['private']
+    assert 'vlan_url' not in display.link_ports(snapshot, mappings)[1]
+
+
+def test_public_prefix_uses_allocation_not_gateway_or_host_mask():
+    display = importlib.import_module(package.__name__ + '.provider_card_display')
+    entry = dict(ip='8.8.8.8', resource_uuid='server', network_uuid='wan', subnet_uuid='s', gateway='8.8.8.1')
+    subnet = dict(uuid='s', network_uuid='wan', subnet='8.8.8.8/32')
+    def allocations():
+        return list(display.public_allocations({'native_id': 'server'}, [entry], [subnet], {'8.8.8.8'}))
+    assert allocations() == [('s', 'wan', '8.8.8.8/32')]
+    subnet['network_uuid'] = 'other'
+    assert allocations() == []
+    subnet.update(network_uuid='wan', subnet='8.8.8.0/28')
+    assert allocations() == [('s', 'wan', '8.8.8.0/28')]
+    entry['resource_uuid'] = 'foreign'
+    assert allocations() == []

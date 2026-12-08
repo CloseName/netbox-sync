@@ -65,6 +65,17 @@ class ProviderNetworks(PluginTemplateExtension):
         return self.render('netbox_guard/provider_networks.html', extra_context={'provider_networks': value})
 
 
+class DedicatedAllocations(PluginTemplateExtension):
+    models = ['ipam.ipaddress', 'ipam.prefix']
+
+    def full_width_page(self):
+        from .dedicated_networks import related
+        panels = related(self.context['request'].user, self.context['object'])
+        if not panels:
+            return ''
+        return self.render('netbox_guard/related_allocations.html', extra_context={'allocations': panels})
+
+
 class RoutingNativePanel(PluginTemplateExtension):
     models = ['ipam.vrf', 'ipam.prefix', 'ipam.ipaddress']
 
@@ -84,4 +95,4 @@ class RoutingNativePanel(PluginTemplateExtension):
         return self.render('netbox_guard/routing_native.html', extra_context={'routing': value}) if value else ''
 
 
-template_extensions = [RoutingNativePanel, EsxiNetworkDetails, ProxmoxNetworkDetails, ProviderNetworks]
+template_extensions = [DedicatedAllocations, RoutingNativePanel, EsxiNetworkDetails, ProxmoxNetworkDetails, ProviderNetworks]

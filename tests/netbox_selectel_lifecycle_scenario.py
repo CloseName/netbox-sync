@@ -283,6 +283,26 @@ with override_settings(PLUGINS_CONFIG=config):
         ipam_apply(admin, run_nonce, request, before['fingerprint'])
         mapping_ids = list(ProviderNetworkLink.objects.filter(binding=binding).values_list('native_id', flat=True))
         created_ip = IPAddress.objects.get(address='8.8.4.6/29')
+        from netbox_guard.dedicated_networks import enrich, related
+        from netbox_guard.provider_card_display import address_details
+        from django.template.loader import get_template
+        value['sections']['public_ips']['data'][0]['gateway'] = '8.8.4.1'
+        rows = [dict(address='8.8.4.2', facts=address_details(value)['8.8.4.2'])]
+        context = enrich(admin, host, value, rows)
+        assert rows[0]['ip_id'] == preserved_ip.pk
+        assert rows[0]['facts'][0]['prefix_id'] == preserved_prefix.pk
+        assert rows[0]['facts'][0]['vlan']['url'] == context['provider_links'][0]['vlan_url']
+        assert context['interfaces_url'].endswith('/interfaces/')
+        with transaction.atomic():
+            host.custom_field_data = dict(host.custom_field_data or {}, selectel_inventory=value)
+            host.save(update_fields=['custom_field_data'])
+            for native in (preserved_ip, preserved_prefix):
+                allocations = related(admin, native)
+                assert any(item['device'].pk == host.pk for item in allocations)
+                html = get_template('netbox_guard/related_allocations.html').render({'allocations': allocations})
+                assert '8.8.4.1' in html and preserved_prefix.get_absolute_url() in html
+            transaction.set_rollback(True)
+        host.refresh_from_db()
         # Unfenced ordinary SQL still cannot remove claims or receipts.
         try:
             with transaction.atomic(): ProviderNetworkLink.objects.filter(binding=binding).delete()

@@ -30,6 +30,10 @@ class AddressesPanel(Panel):
                 matches = list(query[:2])
                 url = matches[0].get_absolute_url() if len(matches) == 1 else reverse('ipam:ipaddress_list') + '?' + urlencode({'q': address})
                 rows.append(dict(address=address, url=url, facts=details.get(address, []), primary=bool(obj.primary_ip4 and str(obj.primary_ip4.address.ip) == address)))
+        if (value and value['account'] and obj._meta.label_lower == 'dcim.device'
+                and snapshot['identity'].get('kind') == 'dedicated'):
+            from .dedicated_networks import enrich
+            result.update(enrich(context['request'].user, obj, snapshot, rows))
         result['provider_addresses'] = rows
         return result
 
@@ -53,6 +57,19 @@ class InventoryLayout(MiddlewareMixin):
         if match and match.view_name == 'search':
             from .search_views import InventorySearchView
             return InventorySearchView.as_view()(request, *callback_args, **callback_kwargs)
+        if match and match.view_name == 'dcim:device_interfaces':
+            original = getattr(callback, 'view_class', None)
+            if original and original.template_name == 'dcim/device/interfaces.html':
+                class DevicePorts(original):
+                    template_name = 'netbox_guard/device_ports.html'
+
+                    def get_extra_context(self, request, instance):
+                        from .dedicated_networks import ports
+                        return {**super().get_extra_context(request, instance),
+                                'provider_links': ports(request.user, instance)}
+
+                return DevicePorts.as_view(**getattr(callback, 'view_initkwargs', {}))(
+                    request, *callback_args, **callback_kwargs)
         if not match or match.app_name not in ('dcim', 'ipam', 'virtualization'):
             return None
         card = match.view_name in ('dcim:device', 'virtualization:virtualmachine')

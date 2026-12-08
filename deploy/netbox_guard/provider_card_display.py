@@ -1,5 +1,5 @@
 """Provider facts on native cards, distinct from native interface assignments."""
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 from .resource_presentation import components, obj, items
 
 
@@ -84,3 +84,33 @@ def address_details(snapshot):
             if row not in facts:
                 facts.append(row)
     return result
+
+
+def link_ports(snapshot, vlans):
+    """The provider network UUID is scoped to the current account, never the VID."""
+    rows = server_networks(snapshot)
+    for row in rows:
+        vlan = vlans.get(row['network'])
+        if vlan and vlan['vid'] == row['vlan']:
+            row['vlan_url'] = vlan['url']
+    return rows
+
+
+def public_allocations(identity, addresses, subnets, assigned):
+    """Only explicit public allocations on this server, including genuine /32s."""
+    for entry in addresses:
+        uid, subnet = entry.get('network_uuid'), entry.get('subnet_uuid')
+        if not uid or not subnet or not identity.get('native_id') or entry.get('resource_uuid') != identity['native_id']:
+            continue
+        matches = [s for s in subnets if s.get('uuid') == subnet]
+        if len(matches) != 1 or matches[0].get('network_uuid') != uid:
+            continue
+        try:
+            ip = ip_address(entry.get('ip'))
+            network = ip_network(matches[0].get('subnet'))
+            if entry.get('subnet') and ip_network(entry['subnet']) != network:
+                continue
+        except (ValueError, TypeError):
+            continue
+        if ip.version == 4 and ip.is_global and ip in network and str(ip) in assigned:
+            yield subnet, uid, str(network)
