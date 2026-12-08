@@ -102,8 +102,12 @@ def install_onboarding_routes(
 
             rotate = request.rotate_source
             if rotate is not None:
-                if (not jobs or not managed_source(rotate) or rotate[:-16] != managed[:-16]
-                        or (recovery_meta and rotate != managed)):
+                if (
+                    not jobs
+                    or not managed_source(rotate)
+                    or rotate[:-16] != managed[:-16]
+                    or (recovery_meta and rotate != managed)
+                ):
                     raise OnboardingError(ErrorCode.SOURCE_PERMISSION_DENIED)
                 managed = rotate
                 operation.update(source=managed, rotate=True)
@@ -122,9 +126,15 @@ def install_onboarding_routes(
                 existing = result["existing_collector"]
                 if not managed_source(existing) or existing[:-16] != managed[:-16]:
                     raise OnboardingError(ErrorCode.SOURCE_PERMISSION_DENIED)
-                return JSONResponse(status_code=409, content={"error": {
-                    "code": "COLLECTOR_EXISTS", "source": existing,
-                }})
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "error": {
+                            "code": "COLLECTOR_EXISTS",
+                            "source": existing,
+                        }
+                    },
+                )
             collector = PendingCredentials(**result["collector"])
             preview = result["inventory"]
             if collector.managed_source != managed:
