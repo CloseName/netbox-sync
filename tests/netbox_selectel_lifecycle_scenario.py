@@ -273,6 +273,7 @@ with override_settings(PLUGINS_CONFIG=config):
         ident = dict(account=network_account, kind='dedicated', native_id='server-a', project='', region='')
         spec = dict(resource='device', object_id=host.pk, identity=ident, serial=None, reason='test network cycle', evidence_digest='a'*64)
         apply_binding(admin, uuid4(), spec, review_binding(admin, spec)['fingerprint'])
+        host.refresh_from_db()  # apply_binding saved refs and summary through a separate ORM instance.
         binding = ProviderBinding.objects.get(account=network_account)
         value = snap(); value['identity'] = ident
         value['sections']['public_ips']['data'].append(dict(value['sections']['public_ips']['data'][0], uuid='second', ip='8.8.4.6'))
@@ -307,6 +308,8 @@ with override_settings(PLUGINS_CONFIG=config):
             binding.refresh_from_db()
         before = ipam_review(admin, request); run_nonce = uuid4()
         ipam_apply(admin, run_nonce, request, before['fingerprint'])
+        host.refresh_from_db()
+        binding.refresh_from_db()
         mapping_ids = list(ProviderNetworkLink.objects.filter(binding=binding).values_list('native_id', flat=True))
         created_ip = IPAddress.objects.get(address='8.8.4.6/29')
         from netbox_guard.dedicated_networks import enrich, related
