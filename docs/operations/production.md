@@ -70,3 +70,63 @@ keep the hold during incident review. Do not retry blindly, run resume or
 reboot. A terminated hold releases its locks. If it disconnects, stop before
 confirming or assess the already started activation immediately. The old
 image is retained locally. It cannot restore changed database contents.
+
+## Guard on a pinned NetBox stack after the collector update
+
+Use this path only for Sync 0a0214f and Guard f03068f. Both hosts need the
+same reviewed main checkout with the updater change. Set RELEASE to its
+full, verified Git commit. The published Guard code and both overlays must
+still match 0a0214f. Never run plain Compose, legacy pause/resume, or the
+mutable-tag update against this stack.
+
+The two read-only checks below acquire no hold. Compare the Guard IDs.
+Check-only must be requested explicitly. No backup is created in either
+mode. Use the recovery, idle-window and acceptance prerequisites above.
+
+On netbox-sync run
+
+```sh
+bash deploy/update-production-sync.sh guard-only --pinned --check-only --commit "$RELEASE"
+```
+
+On netbox run
+
+```sh
+bash deploy/update-production-netbox.sh guard-only --pinned --check-only --commit "$RELEASE"
+```
+
+If NetBox uses an internal issuer outside the system store, add
+`--ca-file "$NETBOX_CA_VERIFY"` to both NetBox commands. Use an approved
+absolute PEM trust bundle path. A failed TLS check stops processing.
+
+The Sync host must report SYNC_CHECK_OK. Its timer must be inactive, scheduled
+sources zero, and all Selectel calendars off with settled runs. NetBox must
+report GUARD_CHECK_OK. These checks do not authorize a restart. After the
+operator confirms the window and recovery plan, run in separate terminals.
+
+1. On netbox-sync run
+   `bash deploy/update-production-sync.sh guard-only --pinned --no-backup --commit "$RELEASE"`.
+   Keep the terminal at SYNC_READY. This mode also holds the collection lock.
+2. On netbox run
+   `bash deploy/update-production-netbox.sh guard-only --pinned --no-backup --commit "$RELEASE"`.
+   Compare the Guard ID and confirm that the Sync hold is still active before
+   typing APPLY. No old tag or override is replaced. Only web and worker
+   restart. A pending job, config drift, changed DB identity, existing target
+   tag or existing destination file stops the update.
+3. Follow the GUARD_OK / RELEASE and incident rules above. If cancelled after
+   the build, keep the staged image for review. A new attempt with the same
+   target tag is intentionally blocked. Never automatically delete it.
+
+Record the active file list from both container labels. Keep the explicit
+project netbox and ordered files docker-compose.yml, docker-compose.override.yml,
+docker-compose.images.yml, docker-compose.guard.yml, docker-compose.usage.yml,
+and docker-compose.guard-<release>.yml in future operations. The default
+Compose file selection can differ. The database retains its creation labels,
+so its service hash, container ID, project and directory are checked independently.
+This updater does not rewrite .env or external launch scripts. Reconcile any
+separate deployment automation before its next run. Keep both pins and images
+for recovery. An application rollback requires verifying the same DB and
+unchanged schema, a fresh idle hold and a separately approved restart of only
+the two Guard services using the previous explicit six files. Recheck HTTPS,
+Guard identity and fingerprint before releasing the hold. No automatic import
+or database rollback is performed.

@@ -43,3 +43,64 @@ def test_resolved_hash_matches_created_container_and_detects_drift(tmp_path):
         assert hashes()['probe'] != expected
     finally:
         run(*command, 'down')
+
+
+def test_guard_switch_keeps_database_and_old_pin(tmp_path, monkeypatch):
+    """Use disposable services and a random project. No operator credentials or existing stack."""
+    from deploy import update_production_guard as prod
+
+    project = 'guard-pin-' + uuid.uuid4().hex[:12]
+    root = tmp_path.resolve()
+    commit = uuid.uuid4().hex + '1'*8
+    monkeypatch.setattr(prod, 'BASE', uuid.uuid4().hex + '0'*8)
+    guard = prod.PinnedGuard(prod.run, root, commit)
+    guard.root = root
+    guard.image = 'netbox-with-sync-guard:' + commit
+    guard.tag = 'netbox-with-sync-guard:' + prod.BASE
+    images = [guard.tag, guard.image]
+    services = {k: {'image': 'alpine:3.21', 'command': ['sleep','300'], 'network_mode':'none'}
+                for k in ('netbox','netbox-worker','postgres')}
+    paths = [root / name for name in ('docker-compose.yml','docker-compose.override.yml',
+             'docker-compose.images.yml','docker-compose.guard.yml','docker-compose.usage.yml')]
+    paths[0].write_text(json.dumps({'services': services}))
+    for path in paths[1:]:
+        path.write_text('{"services":{}}')
+    old = guard.pin(prod.BASE)
+    old.write_text(json.dumps({'services': {s: {'image':guard.tag} for s in guard.services}}))
+    command = ('docker','compose','--project-directory',str(root),'-p',project,
+               *(v for path in paths+[old] for v in ('-f',str(path))))
+    guard.command = command
+    guard.run('docker','pull','alpine:3.21')
+    for image in images:
+        assert not guard.run('docker','image','ls','-q',image)
+    try:
+        for image in images:
+            guard.run('docker','image','tag','alpine:3.21',image)
+        guard.new_image = json.loads(guard.run('docker','image','inspect',guard.image))[0]['Id']
+        guard.compose('up','-d','--pull','never','--wait','postgres',*guard.services)
+        db = guard.compose('ps','-q','postgres')
+        def snapshot():
+            containers = {}
+            for service in guard.services:
+                ident = guard.compose('ps','-q',service)
+                containers[service] = json.loads(guard.run('docker','inspect',ident))[0]
+            guard.config_containers = containers
+            guard.config_hashes = {k:c['Config']['Labels']['com.docker.compose.config-hash']
+                                   for k,c in containers.items()}
+            guard.check_config_hashes()
+            return containers
+        previous = snapshot()
+        guard.check_tag(prod.BASE)
+        guard.pause()
+        guard.activate()
+        current = snapshot()
+        assert guard.compose('ps','-q','postgres') == db
+        assert old.exists()
+        assert json.loads(guard.run('docker','image','inspect',guard.tag))[0]['Id']==guard.new_image
+        for service, c in current.items():
+            assert c['Config']['Image'] == guard.image
+            assert c['Id'] != previous[service]['Id']
+            assert c['Config']['Labels']['com.docker.compose.project.config_files'].split(',')[-1] == str(guard.pin(commit))
+    finally:
+        guard.compose('down')
+        subprocess.run(['docker','image','rm',*images],capture_output=True,timeout=60)

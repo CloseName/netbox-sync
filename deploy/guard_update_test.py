@@ -191,6 +191,10 @@ class GuardUpdate:
                         raise GuardUpdateError('GUARD_MOUNT_OUTSIDE_ROOT')
                     self.config_paths.add(str(path))
 
+    def _check_database_container(self, identity, database, service):
+        if compose_identity(database, self.root) != identity:
+            raise GuardUpdateError('GUARD_DATABASE_PROJECT_MISMATCH')
+
     def _database_preflight(self, identity, services):
         """Verify local database identity and tools without dumping or migrating."""
         # Derive database identity from Django; never print passwords or environment.
@@ -206,8 +210,7 @@ class GuardUpdate:
             raise GuardUpdateError('GUARD_DATABASE_AMBIGUOUS')
         self.database = ids[0]
         database = json.loads(self.run('docker', 'inspect', self.database))[0]
-        if compose_identity(database, self.root) != identity:
-            raise GuardUpdateError('GUARD_DATABASE_PROJECT_MISMATCH')
+        self._check_database_container(identity, database, db['HOST'])
         self.db = db
         self.manage('migrate', '--check')
         self.https()
