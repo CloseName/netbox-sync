@@ -3,8 +3,13 @@
 set -Eeuo pipefail
 umask 077
 [[ $EUID -eq 0 && $(hostname -s) == netbox-sync ]]
-ROOT=/netbox/containers
 REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+if [[ ${1:-} == guard-only ]]; then
+  shift
+  exec python3 -B "$REPO/deploy/update_production_guard.py" sync "$@"
+fi
+[[ $# -eq 1 ]] || { echo 'Expected pause, resume or guard-only' >&2; exit 2; }
+ROOT=/netbox/containers
 RELEASE=$(git -C "$REPO" rev-parse HEAD)
 STATE=$ROOT/production-update-state
 [[ -z $(git -C "$REPO" status --porcelain) && -d "$ROOT/current" ]]
