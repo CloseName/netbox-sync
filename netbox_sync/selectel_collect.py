@@ -37,6 +37,8 @@ def run(value):
             "registry": registry(document),
             "summary": summary(document),
         }
+        if "public_port_evidence" in document:
+            result["public_port_evidence"] = document["public_port_evidence"]
         # Check the actual import envelope before reporting successful collection.
         import_payload(value["account"], "00000000-0000-0000-0000-000000000000", result)
         return result
@@ -66,6 +68,16 @@ def run(value):
             raise ValueError("INVALID_OPERATION")
         bounded_json(value["payload"])
         return client._request("POST", "providers/account-import/", value["payload"])
+
+
+def _encode_result(result, operation):
+    """Leave room for the original collection at the child protocol size limit."""
+    try:
+        return bounded_json(result)
+    except ValueError:
+        if operation != "collect" or "public_port_evidence" not in result:
+            raise
+        return bounded_json({k: v for k, v in result.items() if k != "public_port_evidence"})
 
 
 def main():
@@ -125,7 +137,7 @@ def main():
             )
         }
     try:
-        encoded = bounded_json(result)
+        encoded = _encode_result(result, operation)
     except (ValueError, MemoryError):
         encoded = bounded_json(
             {

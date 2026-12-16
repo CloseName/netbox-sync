@@ -186,8 +186,20 @@ def _execute_run(run, progress):
         elif not confirmed_import(imported, run.account):
             result = {"error": "IMPORT_UNCONFIRMED"}
         else:
-            result = {"summary": {**result["summary"], **imported}}
+            result = {
+                "summary": {**result["summary"], **imported},
+                "public_port_evidence": result.get("public_port_evidence"),
+            }
     return result
+
+
+def _store_public_ports(state, evidence):
+    """Keep only the latest confirmed private observations within the account file bound."""
+    state.pop("public_port_evidence", None)
+    if isinstance(evidence, dict):
+        state["public_port_evidence"] = {**evidence, "run_id": state["run_id"]}
+        if len(json.dumps(state)) > 120 * 1024:
+            state["public_port_evidence"] = {"run_id": state["run_id"], "status": "STATE_BUDGET_EXCEEDED"}
 
 
 def _finish_run(run, result):
@@ -204,6 +216,7 @@ def _finish_run(run, result):
                 state["next_run"] = None
         else:
             state.update(status="completed", error=None, summary=result["summary"])
+            _store_public_ports(state, result.get("public_port_evidence"))
         state["finished_at"] = time.time()
         write(run.path, state)
 

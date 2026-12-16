@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from .client import (AuditError, Client, IDENTITY, read_collection, sanitize,
                      field_shapes, validate_url)
 from . import VERSION
+from .public_ports import collect_public_ports
 from .dns_storage import collect_dns, collect_storage_details, collection, container
 
 DEDICATED = 'https://api.selectel.ru/servers/v2'
@@ -188,6 +189,7 @@ class Collector:
                 self.detail('operating_system', DEDICATED + '/boot/os/' + ident, token, ident)
 
     def collect_catalog(self, token, catalog, project):
+        first = len(self.document['datasets'])
         seen, types = set(), set()
         modern_regions = set()
         for service in catalog:
@@ -222,7 +224,7 @@ class Collector:
                     self.document['coverage'].append({**context, 'kind': 'catalog',
                         'status': 'SKIPPED_LEGACY_API', 'count': 0})
                     continue
-                if typ in ('dnsv2', 'storage'):
+                if typ in ('dnsv2', 'storage', 'public-network'):
                     self.document['coverage'].append({**context, 'kind': 'catalog',
                         'status': 'DELEGATED_TO_PROJECT_ADAPTER', 'count': 0})
                     continue
@@ -251,6 +253,7 @@ class Collector:
                     self.collect(typ, kind, child_url(url, path), token, actual_key,
                                  mode='swift' if typ == 'object-store' else 'glance' if typ == 'image' else 'links',
                                  project=project, region=region)
+        collect_public_ports(self, token, catalog, project, self.document['datasets'][first:])
         for typ in (('compute', 'network', 'volumev3', 'image') if self.profile == 'servers'
                     else ('compute', 'network', 'volumev3', 'object-store')):
             if typ not in types and not (typ == 'volumev3' and 'volumev2' in types):

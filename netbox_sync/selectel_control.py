@@ -117,7 +117,7 @@ def launch(store, lock_path, path, state, trigger="manual"):
 
     now = time.time()
     state.update(status="running", started_at=now, error=None, run_id=str(uuid4()), trigger=trigger)
-    for key in ("import_digest", "import_instance", "reconciliation", "import_diagnostic"):
+    for key in ("import_digest", "import_instance", "reconciliation", "import_diagnostic", "public_port_evidence"):
         state.pop(key, None)
     state["next_run"] = next_run(state.get("schedule", {"kind": "off"}), now)
     write(path, state)
