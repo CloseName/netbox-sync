@@ -7,6 +7,7 @@ No Django dependency: normalization and failure retention can be tested offline.
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
+from ipaddress import ip_address
 
 from .provider_policy import identity
 
@@ -270,6 +271,39 @@ class Inventory:
                     raise ValueError('SELECTEL_RESOURCE_CONFLICT')
                 result[key] = record
         return result
+
+
+def fresh(snapshot, name):
+    section = snapshot.get('sections', {}).get(name, {})
+    return section.get('data') if section.get('status') == 'collected' and not section.get('retained') else None
+
+
+def unresolved_addresses(snapshot):
+    """Report observed fixed IPs separately from authoritative NetBox assignments."""
+    ports = fresh(snapshot, 'ports') or []
+    networks = {n['id'] for n in fresh(snapshot, 'networks') or [] if n.get('id')}
+    subnets = {s['id']: s.get('network_id') for s in fresh(snapshot, 'subnets') or [] if s.get('id')}
+    observations = {}
+    for port in ports:
+        if not port.get('id') or port.get('device_id') != snapshot['identity']['native_id']:
+            continue
+        network = port.get('network_id')
+        for allocation in port.get('fixed_ips', []):
+            subnet = allocation.get('subnet_id')
+            if network not in networks:
+                reason = 'network_scope_missing'
+            elif subnets.get(subnet) != network:
+                reason = 'subnet_scope_missing'
+            else:
+                continue
+            try:
+                address = str(ip_address(allocation['ip_address']))
+            except (KeyError, ValueError):
+                continue
+            key = (port['id'], network, subnet, address)
+            observations[key] = dict(port_id=port['id'], network_id=network, subnet_id=subnet,
+                                     ip_address=address, reason=reason)
+    return list(observations.values())
 
 
 def merge_snapshot(previous, incoming):

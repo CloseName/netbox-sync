@@ -43,6 +43,12 @@ The operator explicitly authorized this policy change. A missing AZ no longer
 prevents creating a cloud VM if its region is known; the regional Site explicitly
 says the zone is unknown. Known existing placement is not downgraded.
 
+For fresh VM ports with missing network or subnet scope, the Guard account
+receipt keeps `components[].vm_id` and `unresolved_addresses` (port, network
+and subnet IDs, fixed IP and reason). These observations never supply a mask,
+gateway, VRF or Primary. Retained ports are excluded. The same run ID replays
+its original evidence. A new import reevaluates scope from the current snapshot.
+
 Cloud port/subnet/network identity supports native interfaces, isolated VRFs,
 prefixes, IPs, floating-IP NAT and primary selection, plus attached VirtualDisk
 records. Existing primary addresses and foreign assignments survive. Component

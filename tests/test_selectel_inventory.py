@@ -29,6 +29,23 @@ class InventoryTests(unittest.TestCase):
     def normalized(self, data=None):
         return list(mod.Inventory(data or fixture()).normalize().values())
 
+    def test_incomplete_cloud_port_evidence(self):
+        cloud = self.normalized()[1]
+        ports = cloud['sections']['ports']
+        ports['data'] *= 2
+        expected = dict(port_id='port-a', network_id='net-cloud', subnet_id='cloud-sub',
+                        ip_address='198.51.100.1', reason='network_scope_missing')
+        self.assertEqual(mod.unresolved_addresses(cloud), [expected])
+        cloud['sections']['networks'] = dict(status='collected', data=[dict(id='net-cloud')])
+        self.assertEqual(mod.unresolved_addresses(cloud), [dict(expected, reason='subnet_scope_missing')])
+        subnet = dict(id='cloud-sub', network_id='net-cloud')
+        cloud['sections']['subnets'] = dict(status='collected', data=[subnet])
+        self.assertEqual(mod.unresolved_addresses(cloud), [])
+        cloud['sections']['networks']['retained'] = True
+        self.assertEqual(mod.unresolved_addresses(cloud), [expected])
+        ports['retained'] = True
+        self.assertEqual(mod.unresolved_addresses(cloud), [])
+
     def test_scoped_joins_and_secret_allowlist(self):
         dedicated, cloud = self.normalized()
         encoded = json.dumps([dedicated, cloud])
