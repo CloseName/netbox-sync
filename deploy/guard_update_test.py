@@ -1,4 +1,4 @@
-"""Explicit optional Guard stage for the known test updater. No production defaults."""
+"""Guard image verification and Compose operations. Defaults remain test-only."""
 
 import importlib.util
 import json
@@ -22,15 +22,15 @@ class GuardUpdateError(RuntimeError):
     """Bounded operator-facing failure; underlying command output stays private."""
 
 
-def compose_identity(container):
-    """Use the running container's exact Compose files, restricted to the test root."""
+def compose_identity(container, root=ROOT):
+    """Use the running container's exact Compose files, restricted to the selected root."""
     labels = container['Config'].get('Labels', {})
-    if labels.get('com.docker.compose.project.working_dir') != '/netbox-test':
-        raise GuardUpdateError('GUARD_WRONG_TEST_PROJECT')
+    if labels.get('com.docker.compose.project.working_dir') != root.as_posix():
+        raise GuardUpdateError('GUARD_WRONG_PROJECT')
     project = labels.get('com.docker.compose.project', '')
     files = labels.get('com.docker.compose.project.config_files', '').split(',')
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]*', project) or any(
-        not p.startswith('/netbox-test/') or '..' in PurePosixPath(p).parts for p in files
+        not p.startswith(root.as_posix() + '/') or '..' in PurePosixPath(p).parts for p in files
     ):
         raise GuardUpdateError('GUARD_COMPOSE_PATH_INVALID')
     return project, files
@@ -62,6 +62,9 @@ def apply_lock():
 class GuardUpdate:
     """Discover, replace and verify only the two known NetBox services."""
 
+    root = ROOT
+    login_url = 'https://netbox-test.indeed-id.hq/login/'
+
     def __init__(self, run, source, commit):
         self.run, self.source, self.commit = run, source, commit
         self.command = ()
@@ -74,7 +77,7 @@ class GuardUpdate:
 
     def https(self):
         status = self.run('curl', '--silent', '--show-error', '--max-time', '30', '--output', '/dev/null',
-                          '--write-out', '%{http_code}', 'https://netbox-test.indeed-id.hq/login/')
+                          '--write-out', '%{http_code}', self.login_url)
         if status != '200':
             raise GuardUpdateError('GUARD_HTTPS_FAILED')
 
@@ -113,8 +116,8 @@ class GuardUpdate:
         comparisons = []
         try:
             document = self.compose('config', '--format', 'json')
-            project, _ = compose_identity(self.config_containers['netbox'])
-            resolved = resolved_hashes(ROOT, project, document)
+            project, _ = compose_identity(self.config_containers['netbox'], self.root)
+            resolved = resolved_hashes(self.root, project, document)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             raise GuardUpdateError('GUARD_CONFIG_HASH_CHECK_FAILED') from None
         for service, expected in self.config_hashes.items():
@@ -130,20 +133,20 @@ class GuardUpdate:
 
     def _compose_installation(self):
         """Identify the running services and reject configuration/image drift."""
-        if ROOT.resolve() != ROOT:
-            raise GuardUpdateError('GUARD_ROOT_SYMLINK_OUTSIDE_TEST')
+        if self.root.resolve() != self.root:
+            raise GuardUpdateError('GUARD_ROOT_SYMLINK_OUTSIDE_ROOT')
         main = json.loads(self.run('docker', 'inspect', 'netbox'))[0]
-        identity = compose_identity(main)
+        identity = compose_identity(main, self.root)
         project, files = identity
-        if any(Path(p).resolve().parent != ROOT and ROOT not in Path(p).resolve().parents for p in files):
-            raise GuardUpdateError('GUARD_COMPOSE_SYMLINK_OUTSIDE_TEST')
-        self.command = ('docker', 'compose', '--project-directory', str(ROOT), '-p', project,
+        if any(Path(p).resolve().parent != self.root and self.root not in Path(p).resolve().parents for p in files):
+            raise GuardUpdateError('GUARD_COMPOSE_SYMLINK_OUTSIDE_ROOT')
+        self.command = ('docker', 'compose', '--project-directory', str(self.root), '-p', project,
                         *(item for p in files for item in ('-f', p)))
         worker = self.compose('ps', '-q', 'netbox-worker').split()
         if len(worker) != 1:
             raise GuardUpdateError('GUARD_WORKER_AMBIGUOUS')
         containers = [main, json.loads(self.run('docker', 'inspect', worker[0]))[0]]
-        if compose_identity(containers[1]) != identity:
+        if compose_identity(containers[1], self.root) != identity:
             raise GuardUpdateError('GUARD_PROJECT_MISMATCH')
         self.config_containers = dict(zip(('netbox', 'netbox-worker'), containers))
         self.config_hashes = {service: container['Config']['Labels'].get('com.docker.compose.config-hash', '')
@@ -161,10 +164,10 @@ class GuardUpdate:
         return identity, files, containers, config
 
     def _validate_configuration(self, files, containers, config):
-        """Select only discovered configuration files and test-local bind sources."""
+        """Select only discovered configuration files and installation-local bind sources."""
         self.config_paths = set(files)
-        if (ROOT / '.env').exists():
-            self.config_paths.add(str(ROOT / '.env'))
+        if (self.root / '.env').exists():
+            self.config_paths.add(str(self.root / '.env'))
         for service in config["services"].values():
             for env in service.get('env_file', []):
                 self.config_paths.add(env['path'] if isinstance(env, dict) else env)
@@ -174,8 +177,8 @@ class GuardUpdate:
                     self.config_paths.add(value['file'])
                 else:
                     raise GuardUpdateError('GUARD_EXTERNAL_CONFIG_UNSUPPORTED')
-        if any(ROOT not in Path(p).resolve().parents for p in self.config_paths):
-            raise GuardUpdateError('GUARD_CONFIG_OUTSIDE_TEST')
+        if any(self.root not in Path(p).resolve().parents for p in self.config_paths):
+            raise GuardUpdateError('GUARD_CONFIG_OUTSIDE_ROOT')
         for container in containers:
             for mount in container.get('Mounts', []):
                 destination = PurePosixPath(mount['Destination'])
@@ -184,8 +187,8 @@ class GuardUpdate:
                     raise GuardUpdateError('GUARD_SOURCE_OVERRIDDEN_BY_MOUNT')
                 if mount['Type'] == 'bind':
                     path = Path(mount['Source']).resolve()
-                    if ROOT not in path.parents:
-                        raise GuardUpdateError('GUARD_MOUNT_OUTSIDE_TEST')
+                    if self.root not in path.parents:
+                        raise GuardUpdateError('GUARD_MOUNT_OUTSIDE_ROOT')
                     self.config_paths.add(str(path))
 
     def _database_preflight(self, identity, services):
@@ -203,7 +206,7 @@ class GuardUpdate:
             raise GuardUpdateError('GUARD_DATABASE_AMBIGUOUS')
         self.database = ids[0]
         database = json.loads(self.run('docker', 'inspect', self.database))[0]
-        if compose_identity(database) != identity:
+        if compose_identity(database, self.root) != identity:
             raise GuardUpdateError('GUARD_DATABASE_PROJECT_MISMATCH')
         self.db = db
         self.manage('migrate', '--check')

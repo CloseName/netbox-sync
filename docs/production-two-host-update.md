@@ -5,6 +5,10 @@ Before using this topology-specific procedure, follow
 not a verified current inventory; `resume` activates schedules and requires explicit
 authorization. This procedure must not be used for the paused-schedule test workflow.
 
+For the cloud-gate Guard-only release with schedules preserved, follow the
+[separate mode](operations/production.md#guard-only-update-without-a-new-backup).
+Do not mix its commands with pause/resume.
+
 Use the same clean pinned release on both machines.
 
 1. On netbox-sync: bash deploy/update-production-sync.sh pause

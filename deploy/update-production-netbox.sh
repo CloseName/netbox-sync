@@ -3,8 +3,13 @@
 set -Eeuo pipefail
 umask 077
 [[ $EUID -eq 0 && $(hostname -s) == netbox ]]
-[[ ${SYNC_PAUSED:-} == yes ]] || { echo 'Pause Sync first, then set SYNC_PAUSED=yes.' >&2; exit 1; }
 REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+if [[ ${1:-} == guard-only ]]; then
+  shift
+  exec python3 -B "$REPO/deploy/update_production_guard.py" netbox "$@"
+fi
+[[ $# -eq 0 ]] || { echo 'Unexpected arguments' >&2; exit 2; }
+[[ ${SYNC_PAUSED:-} == yes ]] || { echo 'Pause Sync first, then set SYNC_PAUSED=yes.' >&2; exit 1; }
 RELEASE=$(git -C "$REPO" rev-parse HEAD)
 [[ -z $(git -C "$REPO" status --porcelain) ]]
 ROOT=$(docker inspect netbox --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')
