@@ -12,11 +12,7 @@ from .provider_policy import digest
 from .provider_creation import create_native
 from .dependencies import DependencyGuardBlocked
 from .validation_detail import checked
-
-
-def fresh(snapshot, name):
-    section = snapshot.get('sections', {}).get(name, {})
-    return section.get('data') if section.get('status') == 'collected' and not section.get('retained') else None
+from .selectel_inventory import fresh, unresolved_addresses
 
 
 def values(obj, fields):
@@ -210,4 +206,11 @@ def apply(user, binding, target, snapshot):
         ProviderFieldClaim.objects.update_or_create(binding=binding, field='custom_fields.selectel_inventory', defaults={'value': inventory})
         target.custom_field_data = cf
         checked(target, 'full_clean'); checked(target, 'save', update_fields=changed + ['custom_field_data', 'last_updated'])
-    return dict(notes=sorted(set(notes)), primary_updated=changed)
+    result = dict(primary_updated=changed)
+    if binding.resource == 'vm':
+        observations = unresolved_addresses(snapshot)
+        if observations:
+            result.update(vm_id=target.pk, unresolved_addresses=observations)
+            notes.extend(item['reason'] for item in observations)
+    result['notes'] = sorted(set(notes))
+    return result

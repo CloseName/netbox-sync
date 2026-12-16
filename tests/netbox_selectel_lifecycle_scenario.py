@@ -183,6 +183,66 @@ with override_settings(PLUGINS_CONFIG=config):
         print('Selectel cycle', cycle + 1, 'import/delete/reactivate with same adopted Device and Site OK')
 print('Selectel repeated lifecycle: three imports/deletions/reconnections, stable chassis adoption, no duplicate clouds, old reviews refused and IPs unchanged OK')
 
+# A complete private port and an unresolved public port on the same VM.
+# Roll back this fixture so later lifecycle checks see their original baseline.
+from django.db import transaction
+from ipam.models import Prefix, VRF
+from netbox_guard.models import ProviderAccountRun
+
+with override_settings(PLUGINS_CONFIG=config), transaction.atomic():
+    gate_account = str(uuid4().int)[:20]
+    gate_doc = fixture(gate_account)
+    gate_doc['datasets'] = [d for d in gate_doc['datasets'] if d['project'] == 'p']
+    datasets = {d['kind']: d for d in gate_doc['datasets']}
+    datasets['servers']['items'][0].update(name='gate-' + gate_account, status='ACTIVE')
+    datasets['ports']['items'].append(dict(id='private-port', device_id='vm-a', network_id='lan',
+        fixed_ips=[dict(subnet_id='lan-sub', ip_address='10.222.3.1')]))
+    for kind, item in [('networks', dict(id='lan', name='Private LAN')),
+                       ('subnets', dict(id='lan-sub', network_id='lan', cidr='10.222.3.0/30'))]:
+        gate_doc['datasets'].append(dict(service='network', kind=kind, status='collected',
+                                         project='p', region='r', items=[item]))
+
+    def import_gate():
+        gate_doc['finished_at'] = timezone.now().isoformat()
+        payload = dict(account=gate_account, nonce=str(uuid4()), document=gate_doc, registry=registry(gate_doc))
+        result = import_account(admin, payload)
+        receipt = ProviderAccountRun.objects.get(pk=payload['nonce'])
+        assert receipt.result == result
+        assert import_account(admin, payload) == dict(result, replayed=True)
+        binding = ProviderBinding.objects.get(account=gate_account, resource='vm')
+        vm = VirtualMachine.objects.get(pk=binding.object_id)
+        component, = result['components']
+        assert component['provider_key'] == binding.provider_key
+        assert 'network_scope_missing' in component['notes']
+        assert component['vm_id'] == vm.pk
+        assert component['unresolved_addresses'] == [dict(reason='network_scope_missing', port_id='port-a',
+            network_id='net-cloud', subnet_id='cloud-sub', ip_address='198.51.100.1')]
+        nic = VMInterface.objects.get(virtual_machine=vm)
+        assert str(vm.primary_ip4.address) == '10.222.3.1/30'
+        assert vm.primary_ip4.assigned_object == nic
+        return vm, nic
+
+    def gate_state():
+        return {model: set(model.objects.values_list('pk', flat=True))
+                for model in (VirtualMachine, VMInterface, IPAddress, Prefix, VRF, ProviderBinding, ProviderCreatedObject)}
+
+    before_gate = gate_state()
+    gate, private = import_gate()
+    first_gate = gate_state()
+    for model in (VirtualMachine, VMInterface, IPAddress, Prefix, VRF, ProviderBinding):
+        assert len(first_gate[model] - before_gate[model]) == 1, model
+    gate.comments = 'Manual VM note'
+    gate.save(update_fields=['comments'])
+    private.description = 'Manual interface description'
+    private.save(update_fields=['description'])
+    again_gate, again_private = import_gate()
+    assert gate_state() == first_gate
+    assert (again_gate.pk, again_gate.primary_ip4_id, again_private.pk) == (gate.pk, gate.primary_ip4_id, private.pk)
+    assert again_gate.comments == 'Manual VM note'
+    assert again_private.description == 'Manual interface description'
+    transaction.set_rollback(True)
+print('Cloud gate: two imports, receipt replay, stable IDs, private Primary and manual fields OK')
+
 # Historical baseline changes only an audit/fence receipt, never native rows.
 from netbox_guard.account_import import import_account
 from netbox_guard.models import ProviderLifecycleReceipt
