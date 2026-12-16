@@ -49,6 +49,34 @@ and subnet IDs, fixed IP and reason). These observations never supply a mask,
 gateway, VRF or Primary. Retained ports are excluded. The same run ID replays
 its original evidence. A new import reevaluates scope from the current snapshot.
 
+### Direct public port evidence (16 December 2026)
+
+For a fresh Nova VM port with one IPv4 allocation and a missing network or
+subnet in completed Neutron lists, Sync can also read the project-scoped
+[Public Network API](https://docs.selectel.ru/api/cloud-public-network/).
+It uses the [regional catalog endpoint](https://docs.selectel.ru/api/urls/)
+and GET /v1/public_ports/{port_id}. The collector checks port, project, network,
+IP, CIDR and gateway. Conflicting ports, ambiguous collections, multiple fixed
+IPs and private RFC1918 addresses are excluded. This is a scoped lookup,
+not an enumeration of all public resources.
+
+The audit document keeps public_port_evidence separately. After a confirmed
+import the private Sync account state holds the observations for that run ID.
+A new launch clears them. The 32-observation limit per account includes
+unavailable endpoints, refusals and mismatches. Remaining candidates count
+toward omitted. Failure rows carry a diagnostic without subnet or gateway.
+The child can omit optional evidence at the wire size limit. Near the private
+state size limit only STATE_BUDGET_EXCEEDED is kept. The public summary, Guard
+import and Neutron datasets do not receive these parameters. A service CIDR
+does not establish prefix ownership, VRF, Primary or assignment. Guard can
+still report network_scope_missing or subnet_scope_missing.
+
+Offline coverage in tests/test_selectel_public_ports.py reproduces the
+cloud-gate pattern with synthetic data. Shared test and production acceptance
+remain outstanding.
+
+### Existing native projection
+
 Cloud port/subnet/network identity supports native interfaces, isolated VRFs,
 prefixes, IPs, floating-IP NAT and primary selection, plus attached VirtualDisk
 records. Existing primary addresses and foreign assignments survive. Component
