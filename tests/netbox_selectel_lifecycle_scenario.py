@@ -232,16 +232,20 @@ with override_settings(PLUGINS_CONFIG=config), transaction.atomic():
     for model in (VirtualMachine, VMInterface, IPAddress, Prefix, VRF, ProviderBinding):
         assert len(first_gate[model] - before_gate[model]) == 1, model
     gate.comments = 'Manual VM note'
-    gate.save(update_fields=['comments'])
+    gate.description = 'Manual VM description'
+    gate.save(update_fields=['comments', 'description'])
+    gate.refresh_from_db(fields=['description'])
+    assert gate.description == 'Manual VM description'
     private.description = 'Manual interface description'
     private.save(update_fields=['description'])
     again_gate, again_private = import_gate()
     assert gate_state() == first_gate
     assert (again_gate.pk, again_gate.primary_ip4_id, again_private.pk) == (gate.pk, gate.primary_ip4_id, private.pk)
     assert again_gate.comments == 'Manual VM note'
+    assert again_gate.description == 'Manual VM description'
     assert again_private.description == 'Manual interface description'
     transaction.set_rollback(True)
-print('Cloud gate: two imports, receipt replay, stable IDs, private Primary and manual fields OK')
+print('Cloud gate: two imports, receipt replay, stable IDs, private Primary, VM comments and both descriptions OK')
 
 # Historical baseline changes only an audit/fence receipt, never native rows.
 from netbox_guard.account_import import import_account
