@@ -26,6 +26,178 @@ def usage_stack(tmp_path):
     return guard, containers, config, external
 
 
+LOG = '/var/log/netbox-usage'
+CA = '/etc/netbox/ca/example-DC-CA.crt'
+
+
+def add_mount(stack, dest, source, writable=False):
+    guard, containers, config, _ = stack
+    for service, c in zip(guard.services, containers):
+        c['Mounts'].append(dict(Destination=dest, Type='bind', Source=str(source), RW=writable))
+        volume = dict(type='bind', source=str(source), target=dest)
+        if not writable:  # Compose omits false defaults in config JSON.
+            volume['read_only'] = True
+        config['services'][service]['volumes'].append(volume)
+
+
+@pytest.fixture
+def pinned_stack(usage_stack):
+    external = usage_stack[3]
+    logs = external.parent / 'logs'
+    logs.mkdir()
+    cert = external.parent / 'test.crt'
+    cert.write_text('fixture')
+    add_mount(usage_stack, LOG, logs, writable=True)
+    add_mount(usage_stack, CA, cert)
+    return usage_stack
+
+
+def test_pinned_three_binds(pinned_stack):
+    guard, containers, config, external = pinned_stack
+    containers[1]['Mounts'].reverse()
+    original = json.dumps([containers, config])
+    guard._validate_configuration([], containers, config)
+    (external.parent / 'logs' / 'log').touch()
+    guard._validate_configuration([], containers, config)
+    assert json.dumps([containers, config]) == original
+    assert not guard.config_paths
+    with pytest.raises(prod.GuardUpdateError, match='GUARD_MOUNT_OUTSIDE_ROOT'):
+        prod.ProductionGuard(prod.run, guard.root, guard.commit)._validate_configuration(
+            [], [{'Mounts': [containers[0]['Mounts'][1]]}], config)
+
+
+@pytest.mark.parametrize('case', ['runtime-mode', 'compose-mode', 'wrong-kind', 'other-source', 'missing-live',
+                                  'missing-declared', 'duplicate', 'split', 'non-bind', 'asymmetric',
+                                  'noncanonical', 'alias', 'replaced', 'removed-both'])
+@pytest.mark.parametrize('index', [1, 2], ids=['logs', 'ca'])
+def test_pinned_extra_bind_drift(pinned_stack, index, case):
+    guard, containers, config, external = pinned_stack
+    mounts = containers[1]['Mounts']
+    volumes = config['services']['netbox-worker']['volumes']
+    m, v = mounts[index], volumes[index]
+    source = Path(m['Source'])
+    if case == 'runtime-mode':
+        m['RW'] = not m['RW']
+    elif case == 'compose-mode':
+        v['read_only'] = m['RW']
+    elif case == 'wrong-kind':
+        m['Source'] = v['source'] = containers[0]['Mounts'][3-index]['Source']
+    elif case == 'other-source':
+        v['source'] = str(external)
+    elif case == 'missing-live':
+        mounts.pop(index)
+    elif case == 'missing-declared':
+        volumes.pop(index)
+    elif case == 'duplicate':
+        mounts.append(m)
+        volumes.append(v)
+    elif case == 'split':
+        other = external.parent / 'other'
+        if index == 1:
+            other.mkdir()
+        else:
+            other.touch()
+        m['Source'] = v['source'] = str(other)
+    elif case == 'non-bind':
+        m['Type'] = v['type'] = 'volume'
+    elif case == 'asymmetric':
+        mounts.pop(index)
+        volumes.pop(index)
+    elif case == 'noncanonical':
+        m['Source'] = v['source'] = str(external / '..' / source.name)
+    elif case == 'alias':
+        m['Destination'] = v['target'] = m['Destination'] + '/child'
+    elif case == 'replaced':
+        guard._validate_configuration([], containers, config)
+        source.rename(external.parent / 'old')
+        if index == 1:
+            source.mkdir()
+        else:
+            source.touch()
+        with pytest.raises(prod.GuardUpdateError, match='CHANGED'):
+            guard.verify_candidate()
+    else:
+        guard._validate_configuration([], containers, config)
+        for service, c in zip(guard.services, containers):
+            c['Mounts'].pop(index)
+            config['services'][service]['volumes'].pop(index)
+    with pytest.raises(prod.GuardUpdateError):
+        guard._validate_configuration([], containers, config)
+
+
+@pytest.mark.parametrize('target', [CA + '.bak', '/etc/netbox/ca/nested/a.crt', '/etc/netbox/ca/second.crt',
+                                    '/etc/netbox/ca', LOG + '-extra', '/var/log', '/opt', '/var/run/docker.sock'])
+def test_pinned_unknown_targets_are_not_granted_by_compose_match(pinned_stack, target):
+    guard, containers, config, external = pinned_stack
+    add_mount(pinned_stack, target, external.parent / 'test.crt')
+    with pytest.raises(prod.GuardUpdateError):
+        guard._validate_configuration([], containers, config)
+
+
+def test_pinned_mount_report_groups_failures_without_values(pinned_stack, capsys):
+    guard, containers, config, external = pinned_stack
+    containers[0]['Mounts'][1]['RW'] = False
+    containers[1]['Mounts'][2]['RW'] = True
+    add_mount(pinned_stack, '/private-target', external)
+    with pytest.raises(prod.GuardUpdateError, match='GUARD_MOUNT'):
+        guard._validate_configuration([], containers, config)
+    output = capsys.readouterr().out
+    assert 'netbox logs mode' in output and 'netbox-worker ca mode' in output
+    assert output.count('other outside_root') == 2
+    assert all(value not in output for value in (str(external), '/private-target', CA, 'fixture'))
+
+
+def test_pinned_logs_cannot_alias_readonly_source(pinned_stack):
+    guard, containers, config, external = pinned_stack
+    for service, c in zip(guard.services, containers):
+        c['Mounts'][1]['Source'] = str(external)
+        config['services'][service]['volumes'][1]['source'] = str(external)
+    with pytest.raises(prod.GuardUpdateError):
+        guard._validate_configuration([], containers, config)
+
+
+def test_pinned_certificate_cannot_change_in_place(pinned_stack):
+    guard, containers, config, external = pinned_stack
+    guard._validate_configuration([], containers, config)
+    (external.parent / 'test.crt').write_text('new content')
+    with pytest.raises(prod.GuardUpdateError, match='CHANGED'):
+        guard.verify_candidate()
+
+
+def test_pinned_ordinary_mount_keeps_local_validation(pinned_stack):
+    guard, containers, config, _ = pinned_stack
+    local = guard.root / 'config'
+    local.mkdir()
+    add_mount(pinned_stack, '/etc/netbox/config', local)
+    guard._validate_configuration([], containers, config)
+    assert guard.config_paths == {str(local)}
+
+
+def test_pinned_certificate_symlink_rejected_even_on_both_services(usage_stack):
+    external = usage_stack[3]
+    cert = external.parent / 'cert'
+    cert.touch()
+    link = external.parent / 'alias'
+    try:
+        link.symlink_to(cert)
+    except OSError:
+        pytest.skip('Creating a symlink is unavailable')
+    add_mount(usage_stack, CA, link)
+    guard, containers, config, _ = usage_stack
+    with pytest.raises(prod.GuardUpdateError):
+        guard._validate_configuration([], containers, config)
+
+
+def test_pinned_logs_need_usage(usage_stack):
+    guard, containers, config, external = usage_stack
+    for service, c in zip(guard.services, containers):
+        c['Mounts'].clear()
+        config['services'][service]['volumes'].clear()
+    add_mount(usage_stack, LOG, external, writable=True)
+    with pytest.raises(prod.GuardUpdateError):
+        guard._validate_configuration([], containers, config)
+
+
 def test_pinned_usage_preserves_readonly_sibling(usage_stack):
     guard, containers, config, external = usage_stack
     original = json.dumps([containers, config])
