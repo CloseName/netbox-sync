@@ -79,6 +79,15 @@ full, verified Git commit. The published Guard code and both overlays must
 still match 0a0214f. Never run plain Compose, legacy pause/resume, or the
 mutable-tag update against this stack.
 
+The pinned updater permits the existing read-only bind at exactly
+`/opt/netbox-sync-guard/netbox_usage` on both services. The same canonical
+directory must exist and match Docker and Compose on both services. The
+updater checks directory identity across activation and leaves its contents
+untouched. Other mounts under the Guard tree remain blocked. On mismatch,
+stop and inspect both declarations and running mounts. Do not remove the
+usage override or relax the checks. After changing updater revisions,
+repeat both checks from the same fresh checkout on each host.
+
 The two read-only checks below acquire no hold. Compare the Guard IDs.
 Check-only must be requested explicitly. No backup is created in either
 mode. Use the recovery, idle-window and acceptance prerequisites above.

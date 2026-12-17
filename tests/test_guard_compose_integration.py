@@ -50,7 +50,10 @@ def test_guard_switch_keeps_database_and_old_pin(tmp_path, monkeypatch):
     from deploy import update_production_guard as prod
 
     project = 'guard-pin-' + uuid.uuid4().hex[:12]
-    root = tmp_path.resolve()
+    root = tmp_path.resolve() / 'stack'
+    root.mkdir()
+    usage = tmp_path.resolve() / 'usage'
+    usage.mkdir()
     commit = uuid.uuid4().hex + '1'*8
     monkeypatch.setattr(prod, 'BASE', uuid.uuid4().hex + '0'*8)
     guard = prod.PinnedGuard(prod.run, root, commit)
@@ -63,8 +66,10 @@ def test_guard_switch_keeps_database_and_old_pin(tmp_path, monkeypatch):
     paths = [root / name for name in ('docker-compose.yml','docker-compose.override.yml',
              'docker-compose.images.yml','docker-compose.guard.yml','docker-compose.usage.yml')]
     paths[0].write_text(json.dumps({'services': services}))
-    for path in paths[1:]:
+    for path in paths[1:-1]:
         path.write_text('{"services":{}}')
+    bind = dict(type='bind', source=str(usage), target='/opt/netbox-sync-guard/netbox_usage', read_only=True)
+    paths[-1].write_text(json.dumps({'services': {s: {'volumes': [bind]} for s in guard.services}}))
     old = guard.pin(prod.BASE)
     old.write_text(json.dumps({'services': {s: {'image':guard.tag} for s in guard.services}}))
     command = ('docker','compose','--project-directory',str(root),'-p',project,
@@ -88,6 +93,12 @@ def test_guard_switch_keeps_database_and_old_pin(tmp_path, monkeypatch):
             guard.config_hashes = {k:c['Config']['Labels']['com.docker.compose.config-hash']
                                    for k,c in containers.items()}
             guard.check_config_hashes()
+            config = json.loads(guard.compose('config', '--no-env-resolution', '--format', 'json'))
+            guard._validate_configuration([str(p) for p in paths], list(containers.values()), config)
+            for c in containers.values():
+                mount, = c['Mounts']
+                assert mount['Destination'] == bind['target'] and mount['Source'] == str(usage)
+                assert mount['RW'] is False
             return containers
         previous = snapshot()
         guard.check_tag(prod.BASE)
