@@ -311,6 +311,45 @@ class PinnedGuard(ProductionGuard):
     ca_file = None
     services = ('netbox', 'netbox-worker')
 
+    usage_target = '/opt/netbox-sync-guard/netbox_usage'
+
+    @staticmethod
+    def _usage_identity(source):
+        path = Path(source)
+        require(path.is_absolute() and path.parent != path and path.resolve() == path and path.is_dir(),
+                'GUARD_USAGE_DIRECTORY_INVALID')
+        info = path.stat()
+        return source, info.st_dev, info.st_ino
+
+    def _validate_configuration(self, files, containers, config):
+        # Only the existing read-only sibling is exempt from the generic mount checks.
+        require(len(containers) == len(self.services), 'GUARD_USAGE_SERVICES')
+        sources = set()
+        remaining = []
+        for service, container in zip(self.services, containers):
+            mounts = container.get('Mounts', [])
+            live = [m for m in mounts if m['Destination'] == self.usage_target]
+            declared = [v for v in config['services'][service].get('volumes', [])
+                        if v['target'] == self.usage_target]
+            if not live and not declared:
+                sources.add(None)
+                remaining.append(container)
+                continue
+            require(len(live) == len(declared) == 1, 'GUARD_USAGE_MOUNT_MISMATCH')
+            mount, volume = live[0], declared[0]
+            source = mount.get('Source')
+            require(mount.get('Type') == volume.get('type') == 'bind'
+                    and mount.get('RW') is False and volume.get('read_only') is True
+                    and isinstance(source, str) and source == volume.get('source'),
+                    'GUARD_USAGE_MOUNT_MISMATCH')
+            sources.add(self._usage_identity(source))
+            remaining.append({**container, 'Mounts': [m for m in mounts if m is not mount]})
+        require(len(sources) == 1, 'GUARD_USAGE_SERVICES')
+        identity = sources.pop()
+        require(getattr(self, 'usage_identity', identity) == identity, 'GUARD_USAGE_CHANGED')
+        super()._validate_configuration(files, remaining, config)
+        self.usage_identity = identity
+
     def https(self):
         args = ['curl', '-q', '--noproxy', '*', '--silent', '--show-error', '--max-time', '30',
                 '--output', '/dev/null', '--write-out', '%{http_code}']
@@ -375,6 +414,8 @@ class PinnedGuard(ProductionGuard):
         check_release(self.commit, pinned=True)
 
     def verify_candidate(self):
+        if self.usage_identity is not None:
+            require(self._usage_identity(self.usage_identity[0]) == self.usage_identity, 'GUARD_USAGE_CHANGED')
         target = self.pin(self.commit)
         require(not target.is_symlink() and target.is_file() and target.read_bytes() == self.pin_content,
                 'PIN_CHANGED')

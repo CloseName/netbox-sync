@@ -8,6 +8,90 @@ from deploy import update_production_guard as prod
 from deploy import guard_update_test as shared
 
 
+USAGE = '/opt/netbox-sync-guard/netbox_usage'
+
+
+@pytest.fixture
+def usage_stack(tmp_path):
+    root = tmp_path.resolve() / 'stack'
+    root.mkdir()
+    external = root.parent / 'usage'
+    external.mkdir()
+    guard = prod.PinnedGuard(prod.run, root, 'a'*40)
+    guard.root = root
+    containers = [{'Mounts': [dict(Destination=USAGE, Type='bind', Source=str(external), RW=False)]}
+                  for _ in guard.services]
+    config = {'services': {s: {'volumes': [dict(type='bind', source=str(external), target=USAGE, read_only=True)]}
+                           for s in guard.services}}
+    return guard, containers, config, external
+
+
+def test_pinned_usage_preserves_readonly_sibling(usage_stack):
+    guard, containers, config, external = usage_stack
+    original = json.dumps([containers, config])
+    guard._validate_configuration([], containers, config)
+    assert json.dumps([containers, config]) == original
+    assert str(external) not in guard.config_paths
+    with pytest.raises(prod.GuardUpdateError, match='GUARD_SOURCE_OVERRIDDEN_BY_MOUNT'):
+        prod.ProductionGuard(prod.run, guard.root, guard.commit)._validate_configuration([], containers, config)
+
+
+def test_pinned_usage_rechecks_directory_before_switch(usage_stack):
+    guard, containers, config, external = usage_stack
+    guard._validate_configuration([], containers, config)
+    external.rename(external.with_name('old'))
+    external.mkdir()
+    with pytest.raises(prod.GuardUpdateError, match='GUARD_USAGE_CHANGED'):
+        guard.verify_candidate()
+
+
+@pytest.mark.parametrize('case', ['runtime-rw', 'compose-rw', 'volume', 'compose-volume', 'missing-live',
+                                  'missing-config', 'duplicate', 'duplicate-config', 'other-source', 'split',
+                                  'missing-path', 'file', 'changed-dir', 'asymmetric', 'parent', 'guard',
+                                  'other-sibling', 'nested', 'external'])
+def test_pinned_usage_rejects_drift(usage_stack, case):
+    guard, containers, config, external = usage_stack
+    mounts = containers[1]['Mounts']
+    volumes = config['services']['netbox-worker']['volumes']
+    if case == 'runtime-rw':
+        mounts[0]['RW'] = True
+    elif case == 'compose-rw':
+        volumes[0].pop('read_only')
+    elif case == 'volume':
+        mounts[0]['Type'] = 'volume'
+    elif case == 'compose-volume':
+        volumes[0]['type'] = 'volume'
+    elif case == 'missing-live':
+        mounts.clear()
+    elif case == 'missing-config':
+        volumes.clear()
+    elif case == 'duplicate':
+        mounts.extend(mounts)
+    elif case == 'duplicate-config':
+        volumes.extend(volumes)
+    elif case in ('other-source', 'split'):
+        volumes[0]['source'] = str(guard.root)
+        if case == 'split':
+            mounts[0]['Source'] = str(guard.root)
+    elif case in ('missing-path', 'file', 'changed-dir'):
+        if case == 'changed-dir':
+            guard._validate_configuration([], containers, config)
+        external.rename(external.with_name('old'))
+        if case == 'file':
+            external.touch()
+        elif case == 'changed-dir':
+            external.mkdir()
+    elif case == 'asymmetric':
+        volumes.clear()
+        mounts.clear()
+    else:
+        dest = {'parent': '/opt/netbox-sync-guard', 'guard': '/opt/netbox-sync-guard/netbox_guard',
+                'other-sibling': USAGE + '_other', 'nested': USAGE + '/child', 'external': '/data'}[case]
+        mounts.append(dict(Destination=dest, Type='bind', Source=str(external), RW=False))
+    with pytest.raises(prod.GuardUpdateError):
+        guard._validate_configuration([], containers, config)
+
+
 def test_pinned_release_only_accepts_reviewed_tree(monkeypatch):
     def git(*args):
         if 'get-url' in args:
