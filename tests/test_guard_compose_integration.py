@@ -66,10 +66,17 @@ def test_guard_switch_keeps_database_and_old_pin(tmp_path, monkeypatch):
     paths = [root / name for name in ('docker-compose.yml','docker-compose.override.yml',
              'docker-compose.images.yml','docker-compose.guard.yml','docker-compose.usage.yml')]
     paths[0].write_text(json.dumps({'services': services}))
-    for path in paths[1:-1]:
+    logs = root.parent / 'logs'
+    logs.mkdir()
+    certificate = root.parent / 'test.crt'
+    certificate.write_text('fixture')
+    code = dict(type='bind', source=str(usage), target='/opt/netbox-sync-guard/netbox_usage', read_only=True)
+    data = dict(type='bind', source=str(logs), target='/var/log/netbox-usage')
+    ca = dict(type='bind', source=str(certificate), target='/etc/netbox/ca/example-DC-CA.crt', read_only=True)
+    paths[1].write_text(json.dumps({'services': {s: {'volumes': [ca]} for s in guard.services}}))
+    for path in paths[2:-1]:
         path.write_text('{"services":{}}')
-    bind = dict(type='bind', source=str(usage), target='/opt/netbox-sync-guard/netbox_usage', read_only=True)
-    paths[-1].write_text(json.dumps({'services': {s: {'volumes': [bind]} for s in guard.services}}))
+    paths[-1].write_text(json.dumps({'services': {s: {'volumes': [code, data]} for s in guard.services}}))
     old = guard.pin(prod.BASE)
     old.write_text(json.dumps({'services': {s: {'image':guard.tag} for s in guard.services}}))
     command = ('docker','compose','--project-directory',str(root),'-p',project,
@@ -96,9 +103,11 @@ def test_guard_switch_keeps_database_and_old_pin(tmp_path, monkeypatch):
             config = json.loads(guard.compose('config', '--no-env-resolution', '--format', 'json'))
             guard._validate_configuration([str(p) for p in paths], list(containers.values()), config)
             for c in containers.values():
-                mount, = c['Mounts']
-                assert mount['Destination'] == bind['target'] and mount['Source'] == str(usage)
-                assert mount['RW'] is False
+                actual = {m['Destination']: (m['Source'], m['RW']) for m in c['Mounts']}
+                assert actual == {v['target']: (v['source'], v is data) for v in (code, data, ca)}
+                assert guard.run('docker', 'exec', c['Id'], 'cat', ca['target']) == 'fixture'
+                guard.run('docker', 'exec', c['Id'], 'touch', data['target'] + '/probe')
+                assert (logs / 'probe').is_file()
             return containers
         previous = snapshot()
         guard.check_tag(prod.BASE)

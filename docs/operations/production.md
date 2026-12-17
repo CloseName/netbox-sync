@@ -79,14 +79,27 @@ full, verified Git commit. The published Guard code and both overlays must
 still match 0a0214f. Never run plain Compose, legacy pause/resume, or the
 mutable-tag update against this stack.
 
-The pinned updater permits the existing read-only bind at exactly
-`/opt/netbox-sync-guard/netbox_usage` on both services. The same canonical
-directory must exist and match Docker and Compose on both services. The
-updater checks directory identity across activation and leaves its contents
-untouched. Other mounts under the Guard tree remain blocked. On mismatch,
-stop and inspect both declarations and running mounts. Do not remove the
-usage override or relax the checks. After changing updater revisions,
-repeat both checks from the same fresh checkout on each host.
+The pinned updater recognizes these existing external binds only.
+
+| Role | Container destination | Source and access |
+| --- | --- | --- |
+| usage | `/opt/netbox-sync-guard/netbox_usage` | Read-only directory |
+| logs | `/var/log/netbox-usage` | Writable directory for usage logs only, requires usage |
+| ca | One `/etc/netbox/ca/<name>.crt` directly under the CA directory | Read-only regular file |
+
+Each present role must have one matching bind in Docker and Compose on both
+services, with the same canonical source, target and access mode. No source
+paths are inferred or created by preflight. The log directory must be separate
+from the read-only sources. The updater rechecks source identity and certificate
+metadata during activation. Appending logs is allowed. The CA bind does not
+configure host HTTPS trust or establish certificate validity.
+
+On failure, review all `GUARD_MOUNT <service> <role> <reason>` lines together.
+An `other` row denotes an unrecognized external source or protected target.
+Inspect the running mounts and ordered Compose files locally. Do not send raw
+inspect/config output, remove overrides or relax checks. Other Guard mounts
+and unrecognized external binds remain blocked. Repeat both prechecks from the
+same fresh checkout after changing updater revisions.
 
 The two read-only checks below acquire no hold. Compare the Guard IDs.
 Check-only must be requested explicitly. No backup is created in either
