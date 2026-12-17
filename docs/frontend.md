@@ -8,8 +8,12 @@ Diagnostics `/diagnostics`, and system health `/system`. Provider pages include
 with `section=teams`, `section=destinations`, and authentication sections;
 `/policy` redirects to destination settings. Directory users is `/users`.
 Routes and controls are permission-gated in `src/App.tsx` and `src/AuthGate.tsx`.
-Sources navigation expands provider links; the selected provider link carries
-`aria-current`, rather than a top-level Sources link.
+Sources navigation expands the registry and provider links. The active child
+link carries `aria-current`. Green UI RC1 uses the existing login, setup and
+server session. The account menu displays the assigned role. Theme, language
+and sign-out controls remain available in the header. There is no demo role
+selector. Test this build with the backend from the same revision. Check the
+installed revision before planning a separate upgrade of an older test instance.
 
 FastAPI serves the same built index only for the explicit frontend paths.
 Unknown API routes, missing assets and unknown frontend paths do not fall back
@@ -17,8 +21,12 @@ to HTML. Vite provides the local development fallback. No API DTO or privilege
 changes were made.
 
 Overview independently reads sources, diagnostics, and the latest 50 runs.
-It shows five recent runs, up to five source attention items, a notice for earlier
-unfinished runs, and five next-expected schedules. Recorded running operations
+The scrollable queue shows every source with an attention item in priority
+order. It can filter by severity and search by source or latest run ID. Selecting
+an item shows its evidence and links to the existing investigation flows.
+The diagnostics page retains component and stale-run details. Overview also
+shows five recent runs, a notice for earlier unfinished runs and five
+next-expected schedules. Recorded running operations
 cover only the returned recent records. These sections are not global totals.
 The current overview does not display the old registered/healthy summary counters.
 Provider connectivity, persisted snapshots, changes-waiting and applied-in-24h
@@ -34,10 +42,14 @@ stale, delayed, failed/blocked/locked outcome, other reported warnings.
 Sources search, provider/health/schedule/attention/site filters, sort/direction,
 page and 25/50/100 page size live in URL query parameters. Filtering and pagination
 apply to the complete returned source list, not to a partial run selection.
-The visible filter bar currently exposes search and sync status; provider links
-set provider scope. Other supported URL parameters can still restrict results
+The visible filter bar exposes search, sync status and provider scope. Counts
+cover the returned hypervisors. pfSense and experimental Selectel retain their
+separate views and existing access checks. Other supported URL parameters can still restrict results
 even though they no longer have individual filter controls.
 Source links preserve the originating query in browser history state.
+The registry fits the available viewport below the toolbar, with a sticky header
+and local scrolling. On return, tab-local session storage restores the window
+and table offsets and focus to the originating link when it is still present.
 Client-side operation is verified with 105 unit-test rows and 125 browser-fixture
 rows. At several hundred sources, measure payload, join/render time and diagnostics
 query latency before increasing scale. Server-side filtering/pagination and explicit

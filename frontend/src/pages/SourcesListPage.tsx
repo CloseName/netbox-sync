@@ -1,3 +1,5 @@
+import {ProviderIcon} from '../ui/ProviderIcon';
+import {useSourcePosition} from '../ui/useSourcePosition';
 import {SourceResult} from '../ui/SourceResult';
 import {SourcesBulkActions} from '../components/SourcesBulkActions';
 import {RefreshControl} from '../ui/RefreshControl';
@@ -24,6 +26,10 @@ import { sourcePath } from "../ui/routes";
 export function SourcesListPage() {
   const [selected,setSelected]=useState<Set<string>>(new Set());
   const [language]=useLanguage(),t=(en:string,ru:string)=>language==='ru'?ru:en;
+  const canSchedule = usePermission('source.schedule');
+  const canRemove = usePermission('source.remove');
+  const canSelect = canSchedule || canRemove;
+  const canSelectel = usePermission('bootstrap.manage');
   const canRegister = usePermission('source.register');
   const sources = useResource(fetchSources),
     diagnostics = useResource(fetchDiagnostics);
@@ -37,7 +43,8 @@ export function SourcesListPage() {
     composeSources(sources.data ?? [], diagnostics.data),
     params,
   );
-  useEffect(()=>{if(!sources.data||diagnostics.loading)return;try{const offset=Number(sessionStorage.getItem("sources-scroll:"+location.search)||0);if(offset>0)requestAnimationFrame(()=>window.scrollTo(0,offset));}catch{/* Optional browser storage. */}},[!!sources.data,diagnostics.loading]);
+
+  const {table,remember} = useSourcePosition(location.search, !!sources.data && !diagnostics.loading);
   // Browser history changes before React commits a navigation transition.
   // Read that URL so rapid filter edits cannot resurrect a just-cleared query.
   const change = (key: string, value: string) => {
@@ -87,13 +94,15 @@ export function SourcesListPage() {
     </th>
   );
   return (
-    <main>
+    <main className="source-registry">
       {typeof location.state?.removedSource==='string'&&<p role="status">{language==='ru'?'Источник удалён. Его данные в Sync очищены; общие и чужие объекты сохранены.':'Source removed. Its Sync data is cleared; shared and foreign objects are preserved.'} <strong>{location.state.removedSource}</strong></p>}
       <PageHeader
         title={tr("Sources")}
-        description={tr("Source configuration and synchronization evidence.")}
+        actions={<div className="sources-actions">
+          <RefreshControl loading={sources.loading||diagnostics.loading} error={sources.error||diagnostics.error} received={sources.received} refresh={refresh}/>
+          {canRegister&&<Link className="button primary" to="/sources/add"><span aria-hidden="true">＋ </span>{tr("Add Source")}</Link>}
+        </div>}
       />
-      <div className="sources-actions">{canRegister&&<Link className="button primary" to="/sources/add">{tr("Add Source")}</Link>}<RefreshControl loading={sources.loading||diagnostics.loading} error={sources.error||diagnostics.error} received={sources.received} refresh={refresh}/></div>
       {teamWarning&&<p role="alert" className="source-error">{t('Source added, but team assignment is unconfirmed. Check the source team before retrying assignment.','Источник добавлен, но назначение команды не подтверждено. Проверьте команду источника перед повторным назначением.')} <button type="button" onClick={()=>setTeamWarning(false)}>{t('Dismiss','Закрыть')}</button></p>}
       {added&&<div className="source-added-notice" role="status" aria-live="polite"><span>{t('Source ','Источник ')}<strong>{added.name}</strong>{t(' added',' добавлен')}</span><button type="button" aria-label={t('Dismiss notification','Закрыть уведомление')} onClick={()=>setAdded(null)}>×</button></div>}
       <ResourceNotice
@@ -106,11 +115,22 @@ export function SourcesListPage() {
         name="Diagnostics"
         retry={diagnostics.refresh}
       />
-      <SourcesBulkActions selected={result.rows.map(r=>r.source).filter(s=>selected.has(s.source_instance))} refresh={refresh}/>
-      <SourceFilters
-        query={result.query}
-        change={change}
-      />
+      <div className="registry-tools">
+        <div className="green-filters provider-filters" role="group" aria-label={t('Platform','Платформа')}>
+          {(['','esxi','proxmox'] as const).map(provider=>
+            <button type="button" key={provider} aria-pressed={result.query.provider===provider} onClick={()=>change('provider',provider)}>
+              {provider===''?t('Hypervisors','Гипервизоры'):provider==='esxi'?'ESXi':'Proxmox'}
+              <small>{sources.data?.filter(s=>!provider||s.type===provider).length??'…'}</small>
+            </button>)}
+          {canSelectel&&<Link to="/sources/selectel">Selectel</Link>}
+          <Link to="/sources/pfsense">pfSense</Link>
+        </div>
+        <SourceFilters query={result.query} change={change}/>
+      </div>
+      <div className="registry-actions">
+        {canSelect && <SourcesBulkActions selected={result.rows.map(r=>r.source).filter(s=>selected.has(s.source_instance))} refresh={refresh}/>}
+        <Pagination page={result.page} size={result.query.size} total={result.total} change={change}/>
+      </div>
       {sources.loading && !sources.data ? (
         <LoadingState table label={tr("Loading sources…")} />
       ) : (
@@ -125,7 +145,7 @@ export function SourcesListPage() {
           </EmptyState>
         ) : (
           <>
-            <div
+            <div ref={table} key={location.search}
               className="source-table source-list-table scroll-region"
               tabIndex={0}
               role="region"
@@ -136,10 +156,11 @@ export function SourcesListPage() {
                   {tr("Registered sources with configuration and diagnostic evidence")}{" "}</caption>
                 <thead>
                   <tr>
-                    <th scope="col"><input type="checkbox" aria-label={t("Select this page","Выбрать эту страницу")} checked={result.rows.length>0&&result.rows.every(r=>selected.has(r.source.source_instance))} onChange={e=>setSelected(new Set(e.target.checked?result.rows.map(r=>r.source.source_instance):[]))}/></th>
+                    {canSelect && <th scope="col"><input type="checkbox" aria-label={t("Select this page","Выбрать эту страницу")} checked={result.rows.length>0&&result.rows.every(r=>selected.has(r.source.source_instance))} onChange={e=>setSelected(new Set(e.target.checked?result.rows.map(r=>r.source.source_instance):[]))}/></th>}
                     {heading("Source", "name")}
 
                     {heading("Last result", "attention")}
+                    <th scope="col">{t("Platform","Платформа")}</th>
                     <th scope="col">{tr("Schedule")}{" "}</th>
 
                   </tr>
@@ -147,22 +168,23 @@ export function SourcesListPage() {
                 <tbody>
                   {result.rows.map(
                     ({ source: s, diagnostic: d }) => (
-                      <tr key={s.source_instance}><td><input type="checkbox" aria-label={t("Select ","Выбрать ")+s.name} checked={selected.has(s.source_instance)} onChange={e=>setSelected(before=>{const next=new Set(before);e.target.checked?next.add(s.source_instance):next.delete(s.source_instance);return next;})}/></td>
+                      <tr key={s.source_instance}>{canSelect && <td><input type="checkbox" aria-label={t("Select ","Выбрать ")+s.name} checked={selected.has(s.source_instance)} onChange={e=>setSelected(before=>{const next=new Set(before);e.target.checked?next.add(s.source_instance):next.delete(s.source_instance);return next;})}/></td>}
                         <th scope="row">
                           <Link
                             to={sourcePath(s.source_instance)}
-                            onClick={()=>{try{sessionStorage.setItem("sources-scroll:"+location.search,String(window.scrollY));}catch{/* Optional browser storage. */}}}
+                            onClick={()=>remember(sourcePath(s.source_instance))}
                             state={{
                               from: location.pathname + location.search,
                             }}
                           >
                             {s.name}
                           </Link>
-<small>{s.site_slug} · {s.cluster_name}</small>
+                          <small>{s.site_slug} · {s.cluster_name}</small>
                           {!s.enabled && <small>{tr("Source disabled")}{" "}</small>}
                         </th>
 
-                        <td><SourceResult evidence={d}/></td>
+                        <td className="registry-result"><SourceResult evidence={d}/></td>
+                        <td className="registry-platform"><span><ProviderIcon provider={s.type}/>{s.type==='esxi'?'ESXi':'Proxmox'}</span></td>
                         <td>
                           {s.enabled && s.sync_enabled ? (
                             <>{tr("Every")}{" "}{interval(s.sync_interval_seconds)}</>
@@ -188,12 +210,6 @@ export function SourcesListPage() {
                 </tbody>
               </table>
             </div>
-            <Pagination
-              page={result.page}
-              size={result.query.size}
-              total={result.total}
-              change={change}
-            />
           </>
         ))
       )}

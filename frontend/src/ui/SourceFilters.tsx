@@ -10,15 +10,16 @@ export function SourceFilters({
   return (
     <div className="table-toolbar" role="search" aria-label={tr("Filter sources")}>
       <label className="search-field">
-        {tr("Search sources")}{" "}<input
+        <span className="sr-only">{tr("Search sources")}</span><input
           type="search"
           value={query.q}
-          placeholder={tr("Name, source ID, address or target")}
+          title={tr("Name, source ID, address or target")}
+          placeholder={tr("Search sources")}
           onChange={(e) => change("q", e.target.value)}
         />
       </label>
       <div className="filter-field">
-        <label htmlFor="filter-sync-status">{tr("Sync status")}{" "}</label>
+        <label className="sr-only" htmlFor="filter-sync-status">{tr("Sync status")}{" "}</label>
         <select
           id="filter-sync-status"
           value={query.attention}

@@ -330,8 +330,13 @@ test("skip link and collapsed navigation are keyboard accessible", async ({
 test('source list preserves query and scroll after visiting a source',async({page})=>{
  await fixture(page,55);await page.setViewportSize({width:1280,height:720});
  await page.goto('/sources?size=25');const target=page.getByRole('link',{name:'Source 025',exact:true});
- await target.scrollIntoViewIfNeeded();const offset=await page.evaluate(()=>scrollY);expect(offset).toBeGreaterThan(0);
+ const list=page.locator('.source-list-table');
+ await target.scrollIntoViewIfNeeded();
+ const offset=await list.evaluate(el=>el.scrollTop);
+ expect(offset).toBeGreaterThan(0);
  await target.click();await expect(page).toHaveURL(/source-25$/);
  await page.getByRole('link',{name:'Back to sources',exact:true}).click();await expect(page).toHaveURL(/sources\?size=25$/);
- await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThanOrEqual(offset-2);
+ await expect(target).toBeFocused();
+ await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThanOrEqual(offset-2);
+ await expect(target).toBeInViewport();
 });

@@ -1,4 +1,5 @@
 export const ru: Record<string,string> = {
+  "Review journal and current objects": "Сверить журнал и объекты",
   "Observation time": "Время наблюдения",
   "Observation time updates": "Обновления времени наблюдения",
   "Observation time update": "Обновление времени наблюдения",

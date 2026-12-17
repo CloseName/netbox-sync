@@ -1,6 +1,7 @@
 import {LifecycleResolution} from '../components/LifecycleResolution';
 import {RunReconciliation} from '../components/RunReconciliation';
 import {TeamEditor} from '../components/SourceTeams';
+import {ProviderIcon} from '../ui/ProviderIcon';
 import {SourceNote} from '../components/SourceNote';
 import {usePermission, usePrincipal} from '../AuthGate';
 import {SourceMappingEditor} from '../components/SourceMappingEditor';
@@ -152,6 +153,7 @@ export function SourcesPage() {
       {detail && !source.error && (
         <>
           <header className="source-header">
+            <ProviderIcon provider={detail.type}/>
             <PageHeader
               title={detail.name}
               titleAction={canConfigure ? <SourceNameEditor source={detail.source_instance} name={detail.name} onSaved={source.refresh}/> : undefined}

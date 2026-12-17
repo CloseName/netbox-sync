@@ -19,8 +19,12 @@ export function ThemeControl({language="en"}:{language?:"en"|"ru"}) {
   }, []);
   return (
     <label className="theme-control">
-      {language==="ru"?"Тема":"Theme"}
+      <span className="theme-label">{language==="ru"?"Тема":"Theme"}</span>
+      <svg className="theme-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>
+      </svg>
       <select
+        title={language==="ru"?"Тема":"Theme"}
         value={preference}
         onChange={(event) => {
           const next = themePreference(event.target.value);

@@ -17,8 +17,9 @@ function Problems(){
  const resource=useResource(fetchDiagnostics),data=resource.data,names=useSourceNames();
  const [search,setSearch]=useState('');
  const selectel=usePermission('bootstrap.manage');
- const matches=(id:string|null)=>!search||!!id&&[id,names.find(s=>s.source_instance===id)?.name].some(v=>v?.toLowerCase().includes(search.toLowerCase()));
- const filtered=data?{...data,sources:data.sources.filter(s=>matches(s.source_instance)),warnings:data.warnings.filter(w=>matches(w.source_instance))}:null;
+ const needle=search.trim().replace(/^[№#]\s*/, '').toLowerCase();
+ const matches=(id:string|null,run?:string|null)=>!needle||[id,run,names.find(s=>s.source_instance===id)?.name].some(v=>v?.toLowerCase().includes(needle));
+ const filtered=data?{...data,sources:data.sources.filter(s=>matches(s.source_instance,s.latest_run?.run_id)),warnings:data.warnings.filter(w=>matches(w.source_instance,w.run_id))}:null;
  return <main className="operations-workspace"><PageHeader title={tr('Problems')} description={tr('What needs your attention and what to do next.')} actions={<button disabled={resource.loading} onClick={resource.refresh}>{tr('Refresh')}</button>}/>
  <ResourceFeedback resource={resource} label={tr('diagnostics')} evidenceAt={data?.generated_at}/>
  <label>{tr('Search sources')}<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label>

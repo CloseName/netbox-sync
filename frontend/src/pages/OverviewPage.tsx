@@ -1,3 +1,4 @@
+import {AttentionQueue} from '../ui/AttentionQueue';
 import {Link} from 'react-router-dom';
 import {usePermission} from '../AuthGate';
 import {fetchSources} from '../api/sources';
@@ -24,7 +25,18 @@ export function OverviewPage(){
  const refresh=()=>{sources.refresh();diagnostics.refresh();runs.refresh();};
  return <main className="overview-workspace"><PageHeader title={tr('Overview')} description={tr('Connections, recent results and next actions.')} actions={<button disabled={sources.loading||diagnostics.loading||runs.loading} onClick={refresh}>{tr('Refresh')}</button>}/>
  <ResourceNotice resource={sources} name="Sources" retry={sources.refresh}/><ResourceNotice resource={diagnostics} name="Diagnostics" retry={diagnostics.refresh}/>
- <section className="panel attention-panel"><div className="issue-heading"><div><h2>{tr(concerns.length||componentIssue||data?.stale_runs.length?'Action required':'Connection status')}</h2>{!usable||!sources.data?<p>{tr('Source attention cannot be fully evaluated.')}</p>:concerns.length?<ul className="activity-list">{concerns.slice(0,5).map(r=><li key={r.source.source_instance}><Link to={sourcePath(r.source.source_instance)+(r.diagnostic?.plan_blocked?'/sync':'#diagnostics')}>{r.source.name}</Link><span>{tr(r.attention!.label)}</span></li>)}</ul>:<p>{tr('No source attention items reported.')}</p>}{componentIssue&&<p>{tr('Some application services need checking.')}</p>}{!!data?.stale_runs.length&&<p>{tr('Earlier unfinished runs also need checking.')}</p>}</div><Link className="button-link" to="/diagnostics">{tr('Review problems')} →</Link></div><small>{tr('Checked')} <Timestamp value={data?.generated_at}/></small></section>
+ <section className="attention-panel">
+   <div className="issue-heading">
+     <h2>{tr(concerns.length||componentIssue||data?.stale_runs.length?'Action required':'Connection status')}</h2>
+     <small>{tr('Checked')} <Timestamp value={data?.generated_at}/></small>
+     <Link to="/diagnostics">{tr('Review problems')} →</Link>
+   </div>
+   {componentIssue&&<p role="status">{tr('Some application services need checking.')}</p>}
+   {!!data?.stale_runs.length&&<p role="status">{tr('Earlier unfinished runs also need checking.')}</p>}
+   {!usable||!sources.data ? <p role="status">{tr('Source attention cannot be fully evaluated.')}</p>
+     : concerns.length ? <AttentionQueue rows={concerns}/>
+     : <p>{tr('No source attention items reported.')}</p>}
+ </section>
  {selectel&&<SelectelAttention/>}
  <div className="overview-grid"><section className="panel"><h2>{tr('Recent runs')}</h2><ResourceNotice resource={runs} name="Run history" retry={runs.refresh}/>{runs.data?.length?<ul className="activity-list">{runs.data.slice(0,5).map(r=><li key={r.run_id}><Link to={runPath(r.run_id)}>{name(r.source_instance)}</Link><span><Badge value={runStatus(r.status,!!staleEvidence(r,r.source_instance,data))}/><small> <Timestamp value={r.finished_at??r.started_at}/></small></span></li>)}</ul>:<p>{tr(runs.loading?'Loading…':'No runs have been recorded yet.')}</p>}<Link to="/runs">{tr('Open run history →')}</Link></section>
  <section className="panel"><h2>{tr('Next scheduled runs')}</h2>{!usable?<p>{tr('Schedule evidence unavailable.')}</p>:expected.length?<ul className="activity-list">{expected.map(s=><li key={s.source_instance}><Link to={sourcePath(s.source_instance)+'/schedule'}>{name(s.source_instance)}</Link><Timestamp value={s.next_expected_at}/></li>)}</ul>:<p>{tr('No upcoming runs reported.')}</p>}<small>{tr('Expected start times; queued or blocked runs may start later.')}</small></section></div>

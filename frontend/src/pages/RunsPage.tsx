@@ -271,7 +271,7 @@ function RunTable({
                 }
                 key={s}
               >
-                {s}
+                {tr(s)}
               </th>
             ))}
           </tr>
