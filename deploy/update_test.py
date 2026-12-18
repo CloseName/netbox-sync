@@ -34,6 +34,11 @@ SERVICES = tuple(
 )
 SCHEDULER = "netbox-sync-schedule-worker"
 
+# Reviewed together in the updater checkout. Never read these from the candidate.
+RC_BRANCH = "codex/green-ui-v1-rc1"
+RC_COMMIT = "61bc492dbf80f307a7248cf7f182513dc443f8e1"
+RC_BASE = "0f5473b9226a6e4569b612c8d043f42b3054c803"
+
 
 class UpdateError(RuntimeError):
     """An operator-facing failure without private configuration contents."""
@@ -106,7 +111,30 @@ def check_schedulers(root):
         raise UpdateError("Test schedule worker must be stopped.")
 
 
-def preflight(root, source, commit):
+def check_revision(source, commit, allow_rc):
+    """Keep normal ancestry checks. An RC is one reviewed UI commit on the installed base."""
+    git = ("git", "-C", str(source), "--no-replace-objects")
+    if not allow_rc:
+        run(*git, "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main")
+        return
+    if commit != RC_COMMIT:
+        raise UpdateError("RC commit differs from the reviewed SHA.")
+    if run(*git, "rev-parse", "--verify", "refs/remotes/origin/main") != RC_BASE:
+        raise UpdateError("Fetched main differs from the reviewed RC base.")
+    if run(*git, "rev-parse", "--verify", "refs/remotes/origin/" + RC_BRANCH) != commit:
+        raise UpdateError("Fetched RC branch differs from the reviewed SHA.")
+    ref = "refs/heads/" + RC_BRANCH
+    if run(*git, "ls-remote", "--exit-code", "--refs", "origin", ref) != commit + "\t" + ref:
+        raise UpdateError("Remote RC branch moved. Stop for review.")
+    if run(*git, "rev-list", "--parents", "-n", "1", commit) != commit + " " + RC_BASE:
+        raise UpdateError("RC must be a single commit directly on the reviewed base.")
+    paths = run(*git, "diff", "--no-renames", "--name-only", "-z", RC_BASE, commit, "--")
+    for path in paths.rstrip("\0").split("\0"):
+        if path != "docs/frontend.md" and not path.startswith(("frontend/src/", "frontend/e2e/")):
+            raise UpdateError("RC includes changes outside the reviewed UI scope.")
+
+
+def preflight(root, source, commit, allow_rc=False):
     """Validate identity, pinned clean source and prerequisites without mutations."""
     if os.name != "posix" or os.geteuid() != 0 or socket.gethostname().split(".")[0] != "netbox-test":
         raise UpdateError("Run as root on netbox-test only.")
@@ -125,20 +153,28 @@ def preflight(root, source, commit):
         "git@github.com:CloseName/netbox-sync.git",
     ):
         raise UpdateError("Unexpected Git origin.")
-    run("git", "-C", str(source), "merge-base", "--is-ancestor", commit, "origin/main")
+    check_revision(source, commit, allow_rc)
+    if allow_rc and current != root / "releases" / RC_BASE:
+        raise UpdateError("Install and verify the reviewed base release before RC.")
     if shutil.disk_usage(root).free < 3 * 1024**3:
         raise UpdateError("Less than 3 GiB free; inspect disk usage, do not auto-prune.")
     check_configuration(root)
     check_schedulers(root)
+    if allow_rc:
+        verify_runtime(root, RC_BASE)
     run(sys.executable, str(source / "deploy/install.py"), "--root", str(root), "--ingress-mode", "external", "--check")
+    if allow_rc:
+        print("RC_VERIFIED:", RC_BRANCH, commit, "BASE:", RC_BASE, flush=True)
     return current
 
 
-def update(root, source, commit, *, with_guard=False):
+def update(root, source, commit, *, with_guard=False, allow_rc=False):
     """Update test services without backups; never roll back databases implicitly."""
     stage = "preflight"
     try:
-        previous = preflight(root, source, commit)
+        if allow_rc and with_guard:
+            raise UpdateError("RC cannot change Guard.")
+        previous = preflight(root, source, commit, allow_rc)
         guard = GuardUpdate(run, source, commit) if with_guard else None
         if guard:
             stage = "guard-preflight"
@@ -227,7 +263,8 @@ def verify_runtime(root, commit):
 
 def main(argv=None):
     """Require an explicit immutable release and idle acknowledgement for mutation."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--allow-rc", action="store_true", help="Allow only the reviewed test frontend candidate")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--with-guard", action="store_true", help="Update the known test Guard without backups, then reconcile receipts")
@@ -247,6 +284,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
         parser.error("--commit must be the reviewed full 40-character SHA")
+    if args.allow_rc and (args.with_guard or args.diagnose_selectel or args.diagnose_selectel_matching
+                          or args.diagnose_selectel_hardware or args.probe_selectel_hardware):
+        parser.error("--allow-rc is Sync-only and cannot be combined with Guard or diagnostics")
     if args.apply and not args.idle_confirmed:
         parser.error("--apply requires --idle-confirmed")
     if args.diagnose_selectel and (args.apply or args.with_guard):
@@ -260,12 +300,14 @@ def main(argv=None):
         parser.error("--probe-selectel-hardware must be a separate provider read")
     try:
         if args.apply:
-            if args.with_guard:
+            if args.allow_rc:
+                update(ROOT, ROOT / "repo", args.commit, allow_rc=True)
+            elif args.with_guard:
                 update(ROOT, ROOT / "repo", args.commit, with_guard=True)
             else:
                 update(ROOT, ROOT / "repo", args.commit)
         else:
-            preflight(ROOT, ROOT / "repo", args.commit)
+            preflight(ROOT, ROOT / "repo", args.commit, args.allow_rc)
             if args.probe_selectel_hardware:
                 try:
                     from .selectel_hardware_probe import report as probe_report
