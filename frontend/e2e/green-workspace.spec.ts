@@ -35,7 +35,8 @@ for (const role of ['viewer','operator','admin'] as const) {
     await expect(page.locator('.provider-filters a[href="/sources/selectel"]')).toHaveCount(role==='admin'?1:0);
     await expect(page.locator('.sources-actions a[href="/sources/add"]')).toHaveCount(role==='viewer'?0:1);
     if(role!=='viewer') await page.getByRole('button',{name:'Bulk actions'}).click();
-    await expect(page.locator('.source-list-table input[type=checkbox]').first()).toHaveCount(role==='viewer'?0:1);
+    await expect(page.locator('.bulk-picker input[type=checkbox]').first()).toHaveCount(role==='viewer'?0:1);
+    if(role!=='viewer') await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'User menu'}).click();
     await expect(page.locator('.user-options')).toContainText(role);
     await expect(page.locator('.user-options select')).toHaveCount(1); // Language only
@@ -111,7 +112,7 @@ test('The five destinations follow the approved layout, including an empty queue
 
 test('The source overview pages saved inventory without issuing a discovery or write',async({page})=>{
  const {writes}=await workspace(page,'admin');
- const items=Array.from({length:1000},(_,i)=>({object_kind:'qemu',name:'app-'+i,external_id:String(i),classification:'REVIEW_REQUIRED',reason:'Unowned match',reason_code:'OWNERSHIP_REVIEW',future_action:'review',matched_object_id:null,matched_object_name:null,properties:{vcpus:4,addresses:['10.0.0.1']}}));
+ const items=Array.from({length:1000},(_,i)=>({object_kind:'qemu',name:'app-'+i,external_id:String(i),classification:'REVIEW_REQUIRED',reason:'Unowned match',reason_code:'OWNERSHIP_REVIEW',future_action:'review',matched_object_id:null,matched_object_name:null,properties:{vcpus:4,addresses:['10.0.0.1'],disks:[{name:'disk-'+i,size_bytes:1024}],interfaces:[{name:'eth-'+i,addresses:['10.0.0.1']}] }}));
  const now=new Date().toISOString();
  const entry=source(1);
  await page.route('**/api/v1/sources/source-1',route=>route.fulfill({json:entry}));
@@ -127,5 +128,12 @@ test('The source overview pages saved inventory without issuing a discovery or w
  await panel.getByRole('searchbox').fill('app-999');
  await expect(panel.locator('.plan-row')).toHaveCount(1);
  await expect(panel.getByText('app-999',{exact:true})).toBeVisible();
+ for(const [category,term] of [['Disks','disk-999'],['Interfaces','eth-999'],['IP','app-999']]){
+   const tab=panel.getByRole('button',{name:new RegExp('^'+category+' .*1000')});
+   await tab.click();
+   await panel.getByRole('searchbox').fill(term);
+   await expect(panel.locator('.plan-row')).toHaveCount(1);
+   await expect(panel.locator('.plan-row')).toContainText('app-999');
+ }
  expect(writes).toEqual([]);
 });

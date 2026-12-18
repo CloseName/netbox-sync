@@ -57,9 +57,9 @@ test('source type changes clear credential form and ESXi has no token field', (c
   const app = setup(context);
   assert.ok(app.render().some((element) => element.props?.name === 'token_id'));
   let cleared = false;
-  app.render().find((element) => element.type === 'select').props.onChange({
-    target: { value: 'esxi' }, currentTarget: { form: { reset() { cleared = true; } } },
-  });
+  const tree = app.render();
+  tree.find(element => element.type === 'form').props.ref.current = {reset() { cleared = true; }};
+  tree.find(element => element.type === 'select').props.onChange({target:{value:'esxi'}});
   assert.equal(cleared, true);
   assert.ok(!app.render().some((element) => element.props?.name === 'token_id'));
 });
@@ -128,7 +128,8 @@ test('in-flight connection controls locked and changing tested values requires r
   const busyTree = app.render();
   const fieldset = busyTree.find((element) => element.type === 'fieldset');
   assert.equal(fieldset.props.disabled, true);
-  assert.ok(elements(fieldset).some((element) => element.type === 'select'));
+  const provider = busyTree.find(element => element.type === 'select' && element.props.value === 'proxmox');
+  assert.equal(provider.props.disabled, true);
   assert.ok(elements(fieldset).some((element) => element.props?.name === 'secret'));
   assert.ok(elements(fieldset).some((element) => element.type === 'input' && element.props.type === 'checkbox'));
   finish(Response.json({ status: 'success', onboarding_token: 'opaque-token-0123456789abcdef', suggested_source_instance:'new-source',preview:{provider:'proxmox',name:'New',cluster:null,hosts:[{id:'host-a',name:'Host A',model:null,manufacturer:null,version:null,cpu:null,memory_bytes:0}]} }));

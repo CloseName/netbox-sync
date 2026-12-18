@@ -94,7 +94,7 @@ test('failed and stale generations remain visible after reopening',async({page,c
 for(const width of [1440,1024,768])test(`Remove Source confirmation, active blocker and tombstone at ${width}`,async({page,context},info)=>{
   const server=backend();await server.attach(context);await page.setViewportSize({width,height:900});
   await page.goto(url+'/sources/source-1/sync');await page.getByRole('button',{name:'Build plan',exact:true}).click();
-  await page.goto(url+'/sources/source-1/configuration');
+  await page.goto(url+'/sources/source-1/configuration');await page.locator('.setting-remove').click();
   await page.getByRole('button',{name:'Remove Source',exact:true}).click();const dialog=page.getByRole('dialog');
   await expect(dialog.getByText('Wait for the active operation to finish.')).toBeVisible();
   await expect(dialog.getByRole('button',{name:'Confirm removal',exact:true})).toHaveCount(0);
@@ -217,7 +217,7 @@ for(const locale of ['en','ru'])for(const sameInterface of [true,false])test(`co
 test('removal response loss and reload keep the original operation',async({page,context},info)=>{
   const server=backend();await server.attach(context);server.retirementControl.lose=true;
   let statusReads=0;await context.route('**/retirement-status',async route=>{statusReads++;await route.fallback();});
-  await page.goto(url+'/sources/source-1/configuration');
+  await page.goto(url+'/sources/source-1/configuration');await page.locator('.setting-remove').click();
   await page.getByRole('button',{name:'Remove Source',exact:true}).click();
   const dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'Confirm removal',exact:true}).click();
   await expect(dialog.getByText(/The outcome is not confirmed|Removal is in progress/)).toBeVisible();
@@ -239,7 +239,7 @@ test('removal response loss and reload keep the original operation',async({page,
 for(const language of ['en','ru'] as const)test(`automatic removal continuation ${language}`,async({page,context},info)=>{
   const server=backend();await server.attach(context);server.retirementControl.undelivered=true;
   await page.setViewportSize({width:390,height:844});
-  await page.goto(url+'/sources/source-1/configuration');await setLanguage(page,language);
+  await page.goto(url+'/sources/source-1/configuration');await page.locator('.setting-remove').click();await setLanguage(page,language);
   await page.getByRole('button',{name:language==='ru'?'Удалить источник':'Remove Source',exact:true}).click();
   const dialog=page.getByRole('dialog');
   await dialog.getByRole('button',{name:language==='ru'?'Подтвердить удаление':'Confirm removal',exact:true}).click();
@@ -262,7 +262,7 @@ for(const language of ['en','ru'] as const)test(`automatic removal continuation 
 
 for(const language of ['en','ru'])test(`legacy credential consent is explicit ${language}`,async({page,context})=>{
  const server=backend();await server.attach(context);
- await page.goto(url+'/sources/source-1/configuration');await setLanguage(page,language);
+ await page.goto(url+'/sources/source-1/configuration');await page.locator('.setting-remove').click();await setLanguage(page,language);
  await page.getByRole('button',{name:language==='ru'?'Удалить источник':'Remove Source',exact:true}).click();
  const dialog=page.getByRole('dialog'),record=server.retirements.get('source-1');
  record.state='SUCCEEDED';record.remove_credentials=false;record.safe_code='SOURCE_CREDENTIAL_CLEANUP_PENDING';server.retirementControl.writes=1;
@@ -278,7 +278,7 @@ for(const language of ['en','ru'])test(`legacy credential consent is explicit ${
 for(const language of ['en','ru'])test(`visible dependency references ${language}`,async({page,context},info)=>{
  const server=backend();await server.attach(context);
  await context.route('**/inventory-review',route=>route.fulfill({json:{source_instance:'source-1',objects:[{kind:'vm',id:9,present:true,claimed:true}],dependencies:[{reason:'EXTERNAL_FIELD_UPDATE',model:'virtualization.virtualmachine',id:87,field:'primary_ip4'}]}}));
- await page.setViewportSize({width:768,height:900});await page.goto(url+'/sources/source-1/configuration');await setLanguage(page,language);
+ await page.setViewportSize({width:768,height:900});await page.goto(url+'/sources/source-1/configuration');await page.locator('.setting-remove').click();await setLanguage(page,language);
  await page.getByText(language==='ru'?'Сведения о принадлежности':'Ownership details',{exact:true}).click();
  await page.getByRole('button',{name:language==='ru'?'Проверить объекты источника':'Inspect source objects',exact:true}).click();
  await expect(page.getByText(/virtualization.virtualmachine #87/)).toBeVisible();
@@ -296,7 +296,7 @@ for (const language of ['en','ru']) test(`missing cluster explanation and automa
   const result={source_instance:'source-1',operation_id:nonce,state:'READY',digest:'b'.repeat(64),revision:'a'.repeat(64),guard_instance:randomUUID(),manifest:{format:2,cluster_id:7,cluster_missing:true,retained_cluster:false,objects:[]}};
   server.retirements.set('source-1',result);await route.fulfill({json:result});
  });
- await page.goto(url+'/sources/source-1/configuration');
+ await page.goto(url+'/sources/source-1/configuration');await page.locator('.setting-remove').click();
  await page.getByRole('button',{name:language==='ru'?'Удалить источник':'Remove Source',exact:true}).click();
  await expect(page.getByText(language==='ru'?/Кластер уже отсутствует/:/The cluster is already absent/)).toBeVisible();
  await page.getByRole('button',{name:language==='ru'?'Подтвердить удаление':'Confirm removal',exact:true}).click();
@@ -310,7 +310,7 @@ for (const language of ['en','ru']) test(`detached source objects explain remova
  const server=backend();await server.attach(context);
  await page.addInitScript(language=>localStorage.setItem('netbox-sync.language',language),language);
  await context.route('**/retirement-review',route=>route.fulfill({status:409,json:{error:{code:'RETIREMENT_SOURCE_OBJECTS_REMAIN'}}}));
- await page.goto(url+'/sources/source-1/configuration');
+ await page.goto(url+'/sources/source-1/configuration');await page.locator('.setting-remove').click();
  await page.getByRole('button',{name:language==='ru'?'Удалить источник':'Remove Source',exact:true}).click();
  await expect(page.getByRole('dialog').getByText(language==='ru'?/в NetBox остались связанные/:/source-related objects remain in NetBox/)).toBeVisible();
  await expect(page.getByRole('button',{name:language==='ru'?'Подтвердить удаление':'Confirm removal',exact:true})).toHaveCount(0);

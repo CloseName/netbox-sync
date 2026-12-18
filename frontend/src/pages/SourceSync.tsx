@@ -23,7 +23,8 @@ import { applyOutcome, failedOutcome, reconcileTransportOutcome } from "../ui/sy
 import type { SyncOutcome } from "../ui/syncOutcome";
 import { Badge, Timestamp } from "../ui/primitives";
 import { sourcePath, runPath } from "../ui/routes";
-import { PlanReview, PlanSummary } from "../components/PlanReview";
+import { MoscowTime } from "../ui/Workspace";
+import { OperationTotals, PlanReview, PlanSummary } from "../components/PlanReview";
 import { DiscoveryReview } from "../components/DiscoveryReview";
 type Phase = "idle" | "planning" | "validating" | "applying";
 export function SourceSync({
@@ -196,7 +197,7 @@ export function SourceSync({
       !plan ||
       !usable || consumed || !historyLoaded ||
       !planOperation || planOperation.status !== 'READY' || planOperation.operation_id !== plan.operationId ||
-      !plan.value.apply_allowed || !hasChanges(plan.value.items) ||
+      !!plan.value.conflicts?.length || !plan.value.apply_allowed || !hasChanges(plan.value.items) ||
       !detail.enabled
     )
       return;
@@ -273,15 +274,16 @@ export function SourceSync({
             {tr("Run discovery to inspect matching and classification evidence independently of planning.")}{" "}</p>
         )}
 </>;
-  const controls=<>
-      <div className="page-actions">
-        <button
-          className="primary"
+  const buildButton=<button
+          className={plan?undefined:"primary"}
           disabled={uncertain || !safetyLoaded || !canPlan || !loaded || phase !== "idle" || confirmOpen || !detail.enabled}
           onClick={buildPlan}
         >
           {plan ? tr("Rebuild plan") : tr("Build plan")}
-        </button>
+        </button>;
+  const controls=<>
+      <div className="page-actions">
+        {(!plan||discoveryOpen||discovering)&&buildButton}
         {discoverButton}
       </div>
       <details
@@ -304,7 +306,7 @@ export function SourceSync({
     <section className="sync-workspace" aria-labelledby="sync-title">
       <h2 id="sync-title">{language==='ru'?'План изменений':tr("Sync")}</h2>
       {operationStatus}
-      {planOperation && <p className="muted">{tr("Started")}{" "}<Timestamp occurred value={planOperation.started_at} />{planOperation.status === 'READY' && <> {tr("Built")}{" "}<Timestamp value={planOperation.finished_at} /></>}</p>}
+      {planOperation && <p className="muted">{tr("Started")}{" "}<Timestamp occurred value={planOperation.started_at} />{planOperation.status === 'READY' && <> {tr("Built")}{" "}<MoscowTime value={planOperation.finished_at} /></>}</p>}
       {uncertain&&<div role="alert" className="source-error"><h3>{tr('Outcome unknown')}</h3><p>{tr('A previous synchronization needs reconciliation. An administrator must check its effects in NetBox before continuing. Do not repeat apply or remove this source.')}</p><p>{tr('Read-only discovery remains available for investigation. It does not resolve the unknown outcome or authorize synchronization.')}</p><Link to={sourcePath(selected)+'#runs'}>{tr('Review run history')}</Link></div>}
       {!safetyLoaded&&<p role="status">{tr('Checking source lifecycle...')}</p>}
       {(!plan||discoveryOpen||discovering)&&controls}
@@ -390,16 +392,17 @@ export function SourceSync({
         <PlanReview
           key={plan.received}
           plan={plan.value}
-          executionBlocked={uncertain}
+          executionBlocked={uncertain || !!plan.value.conflicts?.length}
           received={plan.received}
           previous={!usable || consumed}
+          footer={!discoveryOpen&&!discovering&&buildButton}
           toolbar={<button
             ref={confirmButton}
             className="primary"
             disabled={
               uncertain || !safetyLoaded || !canApply || phase !== "idle" ||
               !usable || consumed || !historyLoaded ||
-              !plan.value.apply_allowed || !hasChanges(plan.value.items) ||
+              !!plan.value.conflicts?.length || !plan.value.apply_allowed || !hasChanges(plan.value.items) ||
               !detail.enabled
             }
             onClick={() => { if (canApply) setConfirmOpen(true); }}
@@ -466,10 +469,11 @@ export function SourceSync({
               <div>
                 <dt>{tr("Plan received")}{" "}</dt>
                 <dd>
-                  <Timestamp value={plan.received} />
+                  <MoscowTime value={plan.received} />
                 </dd>
               </div>
             </dl>
+            <OperationTotals plan={plan.value} />
             <PlanSummary plan={plan.value} />
           </>
         )}

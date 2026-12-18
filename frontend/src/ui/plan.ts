@@ -102,7 +102,10 @@ export function filterPlan(
       (!query ||
         [item.name, item.object_kind, item.reason, item.external_id].some(
           (value) => value.toLocaleLowerCase().includes(query),
-        )),
+        ) || managedFields(item).some(({field,before,after})=>
+          field.toLocaleLowerCase().includes(query) ||
+          (before.provided && fieldText(before).toLocaleLowerCase().includes(query)) ||
+          (after.provided && fieldText(after).toLocaleLowerCase().includes(query)))),
   );
 }
 export interface FieldValue {
@@ -144,6 +147,7 @@ export function kindLabel(kind: string) {
     "dcim.mac_addresses": "MAC address",
     "ipam.ip_addresses": "IP address",
     "virtualization.interfaces": "VM interface",
+    "virtualization.virtual_disks": "Disks",
     "dcim.interfaces": "Device interface",
     source: "Source policy",
   };

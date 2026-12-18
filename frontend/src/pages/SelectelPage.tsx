@@ -132,6 +132,7 @@ export function SelectelPage(){
  {a.finished_at&&<small>Последняя попытка: <time dateTime={new Date(a.finished_at*1000).toISOString()}>{exactTime(new Date(a.finished_at*1000).toISOString())}</time></small>}
  {(!focused||tab==='overview')&&<>
  <div className="actions"><button disabled={busy||a.enabled===false||a.deleted||!!a.lifecycle_pending||a.error==='IMPORT_UNCONFIRMED'||a.error==='RUN_INTERRUPTED'||a.status==='running'||!resource.data?.import_ready} onClick={()=>{setSelected(a.account);void collect(a.account);}}>{a.status==='running'?'Сбор выполняется…':'Собрать и обновить'}</button><a href={a.url} target="_blank" rel="noreferrer">Ресурсы в NetBox ↗</a></div>
+ {focused&&<button type="button" className="plain" disabled={busy||form} onClick={()=>setTab('schedule')}>Расписание ›</button>}
  <p>{a.deleted?'Сохранён только маркер удаления для защиты от повторной записи.':a.enabled===false?'Аккаунт отключён. Ресурсы сохранены.':a.next_run?'Следующий запуск: '+exactTime(new Date(a.next_run*1000).toISOString()):'Автоматический запуск не назначен.'}</p>
  </>}
  {(!focused||tab==='connection')&&<>
@@ -153,11 +154,39 @@ export function SelectelPage(){
  {account.summary.native_mode==='registry_only'&&<p role="status">Данные собраны в реестр. Автоматическое создание обычных карточек NetBox не включено на сервере NetBox.</p>}
  {!!account.summary.placement_pending?.length&&<p role="alert">Для {account.summary.placement_pending.length} ресурсов площадка Selectel конфликтует с текущим размещением кластера, стойки или хоста. Сведения провайдера сохранены; размещение связанных объектов нужно проверить в NetBox.</p>}
  {account.summary.native_mode==='automatic'&&<p>Создано карточек: {account.summary.native_created}. Связано с существующими: {account.summary.native_adopted}. Требуют проверки: {account.summary.native_blocked}. <a href={account.url} target="_blank" rel="noreferrer">Проверить ресурсы и кандидатов в NetBox ↗</a></p>}
- <div className="scroll-region" tabIndex={0} role="region" aria-label="Результаты по категориям"><table><thead><tr><th scope="col">Категория</th><th scope="col">Результат</th><th scope="col">Наблюдений в списках</th></tr></thead><tbody>{(account.summary.products||[]).map(p=><tr key={p.product}><td>{p.title}</td><td>{p.state_label}</td><td>{Object.keys(p.observations_by_collection).length?Object.values(p.observations_by_collection).reduce((a,b)=>a+b,0):'—'}</td></tr>)}</tbody></table></div>
+ <ProductObservations products={account.summary.products??[]} key={account.account}/>
  {account.reconciliation?.outcome==='committed'&&<p>Квитанция подтверждает импорт, но не содержит отчёта о полноте категорий.</p>}
  <p className="muted">Счётчики категорий не складываются в число уникальных ресурсов. Недоступная категория не означает отсутствие ресурсов.</p></>:<p>{account.status==='configured'?'После первого сбора здесь появится результат по категориям.':account.status==='running'?'Ожидаем результат текущего сбора.':'Подробный результат по категориям не получен. Проверьте сохранённые ресурсы в NetBox.'}</p>}
  </section>}
  </div>
  <details className="workspace-note"><summary>Как обновляются данные Selectel</summary><p>Кнопка «Собрать и обновить» запускает сбор и импорт реестра. Если на NetBox включён native-режим, импорт также создаёт или связывает карточки по проверкам Guard. Отдельного просмотра плана перед этой кнопкой пока нет. Адреса управления и сетевые назначения сохраняются. Подтверждение импорта не доказывает полноту аккаунта: проверьте результаты категорий и неподтверждённые связи. Расписание настраивается отдельно для каждого аккаунта, с интервалом от одного дня.</p></details>
  </main>;
+}
+
+function ProductObservations({products}:{products:Product[]}) {
+ const [selected,setSelected]=useState('');
+ const [search,setSearch]=useState('');
+ const current=products.find(product=>product.product===selected);
+ const query=search.trim().toLowerCase();
+ const rows=(current?[current]:products).flatMap(product=>{
+   const counts=Object.entries(product.observations_by_collection??{});
+   return (counts.length?counts:[['—',null] as const]).map(([collection,count])=>({product,collection,count}));
+ }).filter(({product,collection})=>[product.title,product.state_label,collection].join(' ').toLowerCase().includes(query));
+ return <>
+  <h3>Наблюдения по категориям</h3>
+  <div className="green-filters">
+   <button aria-pressed={!current} onClick={()=>setSelected('')}>Все</button>
+   {products.map(product=><button key={product.product} aria-pressed={current===product}
+      onClick={()=>setSelected(product.product)}>{product.title}</button>)}
+  </div>
+  <input type="search" aria-label="Поиск по категориям" placeholder="Найти категорию или список" value={search} onChange={e=>setSearch(e.target.value)}/>
+  <div className="scroll-region observations" tabIndex={0} role="region" aria-label="Результаты по категориям">
+   <table><thead><tr><th>Категория</th><th>Результат</th><th>Наблюдений в списках</th></tr></thead>
+    <tbody>{rows.map(({product,collection,count})=><tr key={JSON.stringify([product.product,collection])}>
+     <th scope="row">{product.title}<small>{collection}</small></th><td>{product.state_label}</td><td>{count??'—'}</td>
+    </tr>)}</tbody>
+   </table>
+   {!rows.length&&<p>{products.length?'Ничего не найдено':'Нет сведений по категориям'}</p>}
+  </div>
+ </>;
 }

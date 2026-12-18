@@ -10,7 +10,7 @@ import {useLanguage} from '../ui/language';
 import {useResource} from '../ui/useResource';
 import {Alert} from '../ui/primitives';
 
-export function SourceRetirementPanel({source,onRemoved,retained=false,archive=false}:{source:Pick<Source,'source_instance'|'name'>;retained?:boolean;archive?:boolean;onRemoved:(value:SourceLifecycle)=>void}) {
+export function SourceRetirementPanel({source,onRemoved,onProgress,retained=false,archive=false}:{source:Pick<Source,'source_instance'|'name'>;retained?:boolean;archive?:boolean;onRemoved:(value:SourceLifecycle)=>void;onProgress?:()=>void}) {
   const managed=/(?:esxi|proxmox)-svc-[a-f0-9]{16}$/.test(source.source_instance);
   const [mode,setMode]=useState('local');
   const access=useRef<HTMLFieldSetElement>(null);
@@ -111,6 +111,8 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
     void checkRef.current();
     return()=>window.clearInterval(timer);
   },[pending,review?.state]);
+  const queued=state.data?.retirement?.queued;
+  useEffect(()=>{ if(queued) onProgress?.(); },[queued,onProgress]);
   const pendingResult=attempted || review&&['SENDING','UNCERTAIN','SUCCEEDED'].includes(review.state);
   const kinds:Record<string,string>={cluster:t('Cluster','Кластер'),device:t('Host','Хост'),vm:t('VM','ВМ'),
     interface:t('Host interface','Интерфейс хоста'),vminterface:t('VM interface','Интерфейс ВМ'),

@@ -232,7 +232,7 @@ export function AddSourcePage() {
     <main className="add-source-workspace" ref={workspace}>
       <PageHeader
         title={tr("Add source")}
-        description={t('Connect the server and choose where to place its objects. Automatic synchronization stays off.','Подключите сервер и выберите размещение его объектов. Автоматическая синхронизация останется выключенной.')}
+        description={t('Automatic synchronization stays off.','Автосинхронизация при добавлении выключена.')}
       />
       {step===1&&<div className="provider-picker">
         {(['esxi','proxmox'] as const).map(provider=>{
@@ -288,7 +288,7 @@ export function AddSourcePage() {
       {canPolicy&&connectionCode==='SOURCE_DESTINATION_DENIED'&&<DestinationPermission host={connection.address} done={()=>{setConnectionCode(null);setError('');setNotice(t('Destination allowed. Test the connection.','Назначение разрешено. Проверьте подключение.'));}}/>}
       {busy && <OperationFeedback operation={{connection:t('Checking connection and reading host information','Проверяем подключение и получаем сведения о хостах'),address:t('Checking destination','Проверяем адрес'),placement:t('Checking placement','Проверяем размещение'),registration:t('Registering source','Регистрация источника'),reconcile:t('Checking registration result','Проверяем результат добавления'),recovery:t('Source recovery in progress','Восстановление источника')}[busyAction]} phase="sending" started={started}/>}
       {step===1 ? (
-        <form ref={sourceForm} noValidate onSubmit={test} onChangeCapture={invalidate} className="source-form wizard-form" autoComplete="off">
+        <form ref={sourceForm} noValidate onSubmit={test} onChangeCapture={invalidate} className="source-form wizard-form connection-step" autoComplete="off">
           <fieldset disabled={busy} aria-busy={busy}>
             <legend>{tr("Connection")}{" "}</legend>
 
@@ -310,8 +310,8 @@ export function AddSourcePage() {
             <label>{t('HTTPS port', 'Порт HTTPS')} *
               <input type="number" min={1} max={65535} step={1} required value={connection.port || ''}
                 onChange={event=>setConnection({...connection,port:Number(event.target.value)})}/>
-              <span className="muted">{t('Used for connection checks and synchronization. No automatic port fallback.', 'Используется для проверки и синхронизации. Автоматического перебора портов нет.')}</span>
             </label>
+              <span className="muted">{t('Use the exact HTTPS port for checks and sync. No automatic fallback.', 'Укажи точный порт HTTPS для проверки и синхронизации. Перебора портов нет.')}</span>
             </div>
             <SourceAccessHelp provider={type} language={language}/>
             <label className="checkbox-label">
@@ -346,22 +346,22 @@ export function AddSourcePage() {
                 {mode==='existing'?t('Existing collector','Уже есть доступ для сбора'):mode==='domain'?'LDAP / AD':t('Local administrator','Локальная')}
               </button>)}
             </div>
-            {managed ? <div key={access} className="form-grid">
+            {managed ? <div key={access} className="form-grid credential-grid">
               <p>{t('A one-time administrator login creates a read-only account. Verified TLS required.',
                 'Вход администратора однократный. Создадим УЗ только для чтения. Требуется проверка TLS.')}</p>
               {access==='domain'?<label>{type==='esxi'?'AD domain':'LDAP / AD realm'}<input name="realm" required /></label>
                 :type==='proxmox'&&<label>Realm<select name="realm"><option value="pam">PAM</option><option value="pve">PVE</option></select></label>}
               <label>{t('Administrator login','Логин администратора')}<input name="username" required autoComplete="off"/></label>
               <label>{tr("Password")}<input name="secret" type="password" required autoComplete="new-password" onChange={e=>setHasSecret(!!e.target.value)}/></label>
-            </div> : (<div className="form-grid">
+            </div> : (<div className="form-grid credential-grid">
               <div>
                 <CredentialField label={type === "proxmox" ? tr("Token user (user@realm)") : tr("Username")} autoComplete="section-source-access username" name="username" required aria-describedby="source-user-hint" value={identity.user} onChange={e=>setIdentity(old=>type==='proxmox'?updateTokenUser(old,e.target.value):{...old,user:e.target.value})} />
-                <small id="source-user-hint">{type === 'proxmox' ? t('Include your actual realm, e.g. netbox-sync@pve. You can paste user@realm!token here; the two fields are separated explicitly.', 'Укажите свой realm, например netbox-sync@pve. Здесь можно вставить user@realm!token — идентификатор будет разделён на два поля.') : t('Local ESXi user, e.g. netbox-sync.', 'Локальный пользователь ESXi, например netbox-sync.')}</small>
+                <small id="source-user-hint">{type === 'proxmox' ? t('Include your actual realm, e.g. netbox-sync@pve. You can paste user@realm!token here; the two fields are separated explicitly.', 'Можно вставить user@realm!token. Имя токена подставится автоматически.') : t('Local ESXi user, e.g. netbox-sync.', 'Локальный пользователь ESXi, например netbox-sync.')}</small>
               </div>
               {type === "proxmox" && (
                 <label>
                   {tr("Token name (without user prefix)")}{" "}<input name="token_id" required aria-describedby="source-token-hint" value={identity.token} onChange={e=>setIdentity(old=>({...old,token:e.target.value,edited:true,parsed:false}))} />
-                  <small id="source-token-hint">{identity.parsed?t('Full identifier split into user and token name. Review both fields.', 'Полный идентификатор разделён на пользователя и имя токена. Проверьте оба поля.'):t('Suggested from the user name. Editable: enter your actual token name if different.', 'Предлагается по имени пользователя. Можно изменить: укажите фактическое имя токена, если оно отличается.')}</small>
+                  <small id="source-token-hint">{identity.parsed?t('Full identifier split into user and token name. Review both fields.', 'Полный идентификатор разделён на пользователя и имя токена. Проверьте оба поля.'):t('Suggested from the user name. Editable: enter your actual token name if different.', 'Проверь имя токена в Proxmox и при необходимости исправь.')}</small>
                 </label>
               )}
               <div>
@@ -373,7 +373,7 @@ export function AddSourcePage() {
                   autoComplete="section-source-access new-password"
                 />
 
-                <small id="source-secret-hint">{type === 'proxmox' ? t('The value saved at token issuance; not the user password.', 'Значение, сохранённое при выдаче токена; не пароль пользователя.') : t('Separate password for this host’s account.', 'Отдельный пароль пользователя на этом хосте.')}</small>
+                <small id="source-secret-hint">{type === 'proxmox' ? t('The value saved at token issuance; not the user password.', 'Секрет, полученный при создании токена.') : t('Separate password for this host’s account.', 'Отдельный пароль пользователя на этом хосте.')}</small>
               </div>
             </div>)}
             <details className="source-access-help"><summary>{t('If access is blocked by policy','Если доступ запрещён политикой')}</summary><p>{t('The server checks every resolved address before authentication. A policy denial is not a password error. Existing deployment restrictions remain in force; Test Connection does not change them.', 'Сервер проверяет все полученные адреса до входа. Запрет политики не означает ошибку пароля. Действующие ограничения установки сохраняются; проверка подключения их не изменяет.')}</p><p>{t('For a denied public destination, use the separate permission action below the error. The server checks administrator permissions; host-managed limits may require a one-time transition by the host operator.', 'Для запрещённого публичного назначения используйте отдельное разрешение под сообщением об ошибке. Сервер проверяет права администратора; ограничения сервера могут требовать однократного перехода, выполняемого его оператором.')}</p></details>

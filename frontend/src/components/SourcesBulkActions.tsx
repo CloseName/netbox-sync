@@ -1,7 +1,7 @@
 import {closeOnBackdrop} from '../ui/dialog';
 import {schedulePresets} from '../ui/scheduleForm';
 import {interval,exactTime} from '../ui/format';
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import type {Source} from '../api/sources';
 import {fetchSources} from '../api/sources';
 import {fetchSchedule,updateSchedule,type CalendarSchedule} from '../api/schedule';
@@ -12,7 +12,7 @@ import {usePermission} from '../AuthGate';
 import {useLanguage} from '../ui/language';
 
 type Review={source:Source;plan?:Retirement;error?:string};
-export function SourcesBulkActions({selected,refresh}:{selected:Source[];refresh:()=>void}){
+export function SourcesBulkActions({available,refresh,close}:{available:Source[];close:()=>void;refresh:()=>void}){
  const [language]=useLanguage(),t=(en:string,ru:string)=>language==='ru'?ru:en;
  const canSchedule=usePermission('source.schedule'),canRemove=usePermission('source.remove');
  const [busy,setBusy]=useState(false),[results,setResults]=useState<string[]>([]),[reviews,setReviews]=useState<Review[]>([]);
@@ -68,12 +68,58 @@ export function SourcesBulkActions({selected,refresh}:{selected:Source[];refresh
    }catch(e){report(row.source.name,t('Result requires checking: ','Результат требует проверки: ')+String(e));}
   }
  });}
- return <section className="source-panel" aria-label={t('Bulk actions','Массовые действия')}>
- <div hidden={!selected.length}><p>{t('Selected on this page: ','Выбрано на этой странице: ')}{selected.length}. {t('Running synchronizations will finish.','Уже выполняющиеся синхронизации завершатся.')}</p>
+ const picker=useRef<HTMLDialogElement>(null);
+ const [action,setAction]=useState(canSchedule?'schedule':'remove');
+ const [search,setSearch]=useState('');
+ const [ids,setIds]=useState(new Set<string>());
+ const selected=available.filter(s=>ids.has(s.source_instance));
+ const visible=available.filter(s=>s.name.toLowerCase().includes(search.trim().toLowerCase()));
+ useEffect(()=>{
+   const dialog=picker.current!;
+   dialog.showModal();
+   return ()=>dialog.close();
+ },[]);
+ const toggle=(rows:Source[],checked:boolean)=>setIds(before=>{
+   const next=new Set(before);
+   for(const row of rows) {
+     if(checked) next.add(row.source_instance);
+     else next.delete(row.source_instance);
+   }
+   return next;
+ });
+ return <dialog ref={picker} className="bulk-picker sync-dialog" aria-label={t('Bulk actions','Массовые действия')}
+   onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();if(!busy)close()}}>
+ <header className="dialog-heading"><h2>{t('Bulk actions','Массовые действия')}</h2>
+   <button type="button" disabled={busy} aria-label={t('Close','Закрыть')} onClick={close}>×</button></header>
+ <label>{t('Action','Действие')}
+   <select disabled={busy} value={action} onChange={event=>setAction(event.target.value)}>
+     {canSchedule&&<><option value="schedule">{t('Set schedule','Настроить расписание')}</option>
+       <option value="disable">{t('Disable selected schedules','Отключить выбранные расписания')}</option></>}
+     {canRemove&&<option value="remove">{t('Delete resources','Удалить ресурсы')}</option>}
+   </select>
+ </label>
+ <p className="muted">{t('Hypervisors on this page only. Running synchronizations will finish.','Только гипервизоры на этой странице. Текущие запуски завершатся.')}</p>
+ <input type="search" aria-label={t('Search hypervisors','Найти гипервизор')} placeholder={t('Search hypervisors','Найти гипервизор')}
+    value={search} onChange={event=>setSearch(event.target.value)}/>
+ <div className="bulk-total"><label><input type="checkbox" disabled={busy||!visible.length}
+   aria-label={t('Select this page','Выбрать эту страницу')} checked={!!visible.length&&visible.every(s=>ids.has(s.source_instance))}
+   onChange={event=>toggle(visible,event.target.checked)}/>{t('All shown','Все видимые')}</label>
+   <span>{t('Selected on this page: ','Выбрано на этой странице: ')}{selected.length}</span></div>
+ <div className="bulk-list">
+ {visible.map(s=><label key={s.source_instance}><input type="checkbox" disabled={busy}
+     aria-label={t('Select ','Выбрать ')+s.name} checked={ids.has(s.source_instance)}
+     onChange={event=>toggle([s],event.target.checked)}/>{s.name}
+     <small>{s.type==='esxi'?'ESXi':'Proxmox'}</small></label>)}
+ {!visible.length&&<p>{t('No hypervisors found','Нет подходящих гипервизоров')}</p>}
+ </div>
  <div className="page-actions">
- {canSchedule&&<><button disabled={busy||!selected.length} onClick={()=>void run(()=>schedules([...selected],false))}>{t('Disable selected schedules','Отключить выбранные расписания')}</button><button disabled={busy||!selected.length} onClick={()=>{setTargets([...selected]);scheduleDialog.current?.showModal();}}>{t('Set schedule','Настроить расписание')}</button></>}
- {canRemove&&<button className="danger" disabled={busy||!selected.length} onClick={()=>void reviewDelete()}>{t('Delete resources','Удалить ресурсы')}</button>}
- </div></div>
+ <button disabled={busy} onClick={close}>{t('Cancel','Отмена')}</button>
+ {canSchedule&&action==='disable'&&<button disabled={busy||!selected.length} onClick={()=>{
+   if(window.confirm(t('Disable selected schedules?','Отключить выбранные расписания?')+' '+selected.length))void run(()=>schedules([...selected],false));
+ }}>{t('Disable selected schedules','Отключить выбранные расписания')}</button>}
+ {canSchedule&&action==='schedule'&&<button className="primary" disabled={busy||!selected.length} onClick={()=>{setTargets([...selected]);scheduleDialog.current?.showModal();}}>{t('Set schedule','Настроить расписание')}</button>}
+ {canRemove&&action==='remove'&&<button className="danger" disabled={busy||!selected.length} onClick={()=>void reviewDelete()}>{t('Delete resources','Удалить ресурсы')}</button>}
+ </div>
  {canSchedule&&<details className="quiet-detail"><summary>{t("Global scheduling","Общее управление расписаниями")}</summary><p>{t("Running synchronizations will finish.","Уже выполняющиеся синхронизации завершатся.")}</p><button disabled={busy} onClick={()=>{if(window.confirm(t("Disable every source schedule, including pfSense?","Отключить расписания всех источников, включая pfSense?")))void disableAll();}}>{t("Disable all scheduled sync, including pfSense","Отключить всю синхронизацию по расписанию, включая pfSense")}</button></details>}
  <div role="status" aria-live="polite">{busy&&<p>{t('Working…','Выполняется…')}</p>}<ul>{results.map((r,i)=><li key={i}>{r}</li>)}</ul></div>
  <dialog ref={scheduleDialog} className="sync-dialog" onClick={closeOnBackdrop}><header className="dialog-heading"><button className="dialog-close" aria-label={t("Close","Закрыть")} onClick={()=>scheduleDialog.current?.close()}>×</button><h2>{t('Schedule for selected sources','Расписание выбранных источников')} ({targets.length})</h2></header><ul>{targets.map(s=><li key={s.source_instance}>{s.name}</li>)}</ul>
@@ -84,5 +130,5 @@ export function SourcesBulkActions({selected,refresh}:{selected:Source[];refresh
  <dialog ref={deleteDialog} className="sync-dialog" onClick={closeOnBackdrop}><header className="dialog-heading"><button className="dialog-close" aria-label={t("Close","Закрыть")} onClick={()=>deleteDialog.current?.close()}>×</button><h2>{t('The following resources will be removed. Are you sure?','Следующие ресурсы будут удалены. Вы уверены?')}</h2></header><p>{t('Only verified owned NetBox objects and Sync registrations are removed. Real hosts and VMs, pfSense configuration and shared catalogs are preserved.','Удаляются только проверенные управляемые объекты NetBox и регистрации Sync. Реальные хосты и VM, конфигурация pfSense и общие справочники сохраняются.')}</p>
  {targets.map(source=>{const row=reviews.find(r=>r.source.source_instance===source.source_instance);return <section key={source.source_instance}><h3>{source.name}</h3>{!row&&<p>{t('Checking…','Проверяем…')}</p>}{row?.error&&<p role="alert">{row.error}</p>}{row?.plan&&<><p>{row.plan.state==='READY'?t('Ready to delete','Готов к удалению'):row.plan.state} {row.plan.safe_code}</p><p>{t('NetBox objects to delete','Объекты NetBox к удалению')}: {row.plan.manifest.objects.length}</p>{row.plan.state==='READY'&&<label>{t('Type the source name to confirm','Для подтверждения введите имя источника')}<input aria-label={t('Confirm source ','Подтвердить источник ')+source.name} autoComplete="off" value={confirmations[source.source_instance]??''} disabled={busy||attempted} onChange={e=>setConfirmations(v=>({...v,[source.source_instance]:e.target.value}))}/></label>}</>}</section>})}
  <button type="button" onClick={()=>deleteDialog.current?.close()}>{t('Cancel / Close','Отмена / Закрыть')}</button><button className="danger" disabled={busy||attempted||reviews.some(r=>r.plan?.state==='READY'&&confirmations[r.source.source_instance]!==r.source.name)||!reviews.some(r=>r.plan?.state==='READY')||reviews.length!==targets.length} onClick={()=>void confirmDelete()}>{t('Yes, delete','Да, удалить')}</button></dialog>
- </section>;
+ </dialog>;
 }

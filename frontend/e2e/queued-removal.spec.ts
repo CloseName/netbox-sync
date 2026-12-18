@@ -16,7 +16,7 @@ for(const language of ['en','ru'])test(`confirmed removal waits across reload ${
   if(path.endsWith('/schedule'))return r.fulfill({json:{source_instance:item.source_instance,sync_enabled:true,sync_interval_seconds:600,scheduler_state:'WAITING',last_scheduled_run_at:null,next_expected_at:null}});
   return r.fulfill({json:item});
  });
- await page.setViewportSize({width:768,height:900});await page.goto('/sources/source-1/configuration');
+ await page.setViewportSize({width:768,height:900});await page.goto('/sources/source-1/configuration');await page.locator('.setting-remove').click();
  await page.getByRole('button',{name:language==='ru'?'Удалить источник':'Remove source',exact:true}).click();
  await page.getByRole('button',{name:language==='ru'?'Подтвердить удаление':'Confirm removal',exact:true}).click();
  await expect(page.getByText(language==='ru'?'Ожидаем безопасного завершения текущей операции…':'Waiting for the active operation to finish safely…')).toBeVisible();

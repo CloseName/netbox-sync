@@ -91,6 +91,8 @@ export function SourcesPage() {
   const [removed, setRemoved] = useState<SourceLifecycle | null>(null);
   const [reviewGeneration,setReviewGeneration]=useState(0);
   const evidence = diagnosticIndex(diagnostics.data).get(sourceInstance);
+  const [section,setSection]=useState("");
+  const showProgress=useCallback(()=>setSection("remove"),[]);
   const [blockedPlan, setBlockedPlan] = useState(false);
   useEffect(()=>setBlockedPlan(false),[sourceInstance]);
   const runConcern = attention(evidence);
@@ -268,7 +270,7 @@ export function SourcesPage() {
           {tab === "Overview" && (
             <>
               <SourceNote key={detail.source_instance} source={detail.source_instance} />
-              <div className="source-panels">
+              <details className="overview-extra"><summary>{language==='ru'?'Сведения об источнике':'Source information'}</summary><div className="source-panels">
                 <section className="source-panel"><h3>{language==='ru'?'Сервер':'Server'}</h3><p>{detail.address}</p><details><summary>{tr("Technical details")}</summary><code>{detail.source_instance}</code></details></section>
                 <section className="source-panel">
                   <h3>{tr("Schedule summary")}{" "}</h3>
@@ -313,7 +315,7 @@ export function SourcesPage() {
                   <Link to={base + "/diagnostics"} state={{ from }}>
                     {tr("View source diagnostics")}{" "}</Link>
                 </section>
-              </div>
+              </div></details>
             </>
           )}
           {/* Keep local operations and edits mounted across tabs; the route wrapper remounts by source identity. */}
@@ -327,10 +329,10 @@ export function SourcesPage() {
             />
           </div>
           {tab === "Overview" && (
-            <SourceRuns
+            <details className="overview-extra" open={location.hash==="#runs"}><summary>{tr('Source runs')}</summary><SourceRuns
               instance={sourceInstance}
               diagnostics={diagnostics.data}
-            />
+            /></details>
           )}
           {tab === "Overview" && (
             <details id="diagnostics" className="source-panel" open={location.hash==="#diagnostics"}><summary>{tr("Source diagnostics")}</summary>
@@ -424,17 +426,41 @@ export function SourcesPage() {
               </details>
             </details>
           )}
-          {(tab === "Configuration" || (tab === "Overview" && location.hash==="#configuration")) && canConfigure && (<details id="configuration" open><summary>{language==='ru'?'Настройки источника':'Source settings'}</summary>
-            <TeamEditor source={detail.source_instance}/>
-            <SourceConfiguration
-              source={detail}
-              scheduleLink={base + "/schedule"}
-            />
-            {canConfigure && <SourceMappingEditor key={detail.source_instance} source={detail.source_instance} onSaved={source.refresh}/>}
-          {canRemove && detail.type==='esxi' && <LifecycleResolution source={detail.source_instance}/>}
-          {canRemove && <RunReconciliation source={detail.source_instance} onSaved={()=>{source.refresh();schedule.refresh();diagnostics.refresh();setReviewGeneration(g=>g+1);}}/>}
-          {canRemove && <SourceLifecyclePanel key={detail.source_instance+":"+reviewGeneration} source={detail} onRemoved={setRemoved} />}
-          </details>)}
+          {(tab === "Configuration" || (tab === "Overview" && location.hash==="#configuration")) && canConfigure && (
+            <section id="configuration" className="configuration-menu" aria-label={tr("Configuration")}>
+              <h2 className="sr-only">{tr("Configuration")}</h2>
+              {[
+                ["identity",language==='ru'?'Источник и команда':'Source and team',detail.name],
+                ["placement",language==='ru'?'Размещение в NetBox':'NetBox placement',detail.cluster_name],
+                ["network",language==='ru'?'Сети и IP-адреса':'Networks and IP addresses',"IPAM"],
+                ["connection",tr("Connection"),detail.address],
+                ...(canRemove ? [["remove",language==='ru'?'Удаление источника':'Source removal',language==='ru'?'Проверить объекты':'Review objects']] : []),
+              ].map(([key,title,value])=><button key={key} type="button" className={'setting-'+key}
+                aria-expanded={section===key} aria-controls="configuration-detail"
+                onClick={()=>setSection(section===key?'':key)}>
+                <strong>{title}</strong><span>{value}</span><span aria-hidden="true">{section===key?'⌄':'›'}</span>
+              </button>)}
+              <div id="configuration-detail" hidden={!section}>
+                <div hidden={section!=='identity'}>
+                  <TeamEditor source={detail.source_instance}/>
+                  <SourceConfiguration source={detail} section="identity" scheduleLink={base+"/schedule"}/>
+                </div>
+                <div hidden={section!=='placement' && section!=='network'}>
+                  <div hidden={section!=='placement'}>
+                    <SourceConfiguration source={detail} section="placement" scheduleLink={base+"/schedule"}/>
+                  </div>
+                  <SourceMappingEditor source={detail.source_instance} network={section==='network'} onSaved={source.refresh}/>
+                </div>
+                <div hidden={section!=='connection'}>
+                  <SourceConfiguration source={detail} section="connection" scheduleLink={base+"/schedule"}/>
+                </div>
+                {canRemove && <div hidden={section!=='remove'}>
+                  {detail.type==='esxi' && <LifecycleResolution source={detail.source_instance}/>}
+                  <RunReconciliation source={detail.source_instance} onSaved={()=>{source.refresh();schedule.refresh();diagnostics.refresh();setReviewGeneration(g=>g+1);}}/>
+                  <SourceLifecyclePanel onProgress={showProgress} key={detail.source_instance+":"+reviewGeneration} source={detail} onRemoved={setRemoved} />
+                </div>}
+              </div>
+            </section>)}
         </>
       )}
     </main>
@@ -512,10 +538,11 @@ function SourceRuns({
 }
 function SourceConfiguration({
   source: s,
-  scheduleLink,
+  scheduleLink, section,
 }: {
   source: Source;
   scheduleLink: string;
+  section: "identity"|"connection"|"placement";
 }) {
   const showEmpty = usePrincipal()?.role === "admin";
   const groups = [
@@ -555,15 +582,15 @@ function SourceConfiguration({
       [["Certificate verification", s.verify_ssl ? tr("Enabled") : tr("Disabled")]],
     ],
   ] as const;
-  const visibleGroups = groups.map(([title, fields]) => ({
+  const visibleGroups = groups.filter(([title])=>section==='identity'?title==='Identity':
+    section==='connection'?title==='TLS'||title==='Connection':title==='NetBox target'||title==='Provider mapping').map(([title, fields]) => ({
     title,
     fields: fields.filter(([, value]) => showEmpty || (value != null && String(value).trim() !== "")),
   })).filter(group => group.fields.length > 0);
   return (
     <>
-      <h2>{tr("Configuration")}{" "}</h2>
-      <p className="muted">
-        {tr("Read-only source configuration. Credentials and stable identity are protected.")}{" "}</p><p>{tr('Changing an existing connection address or credential is not yet supported in the web interface. Do not remove and recreate a source to rotate credentials.')}</p>
+      {section==='connection' && <><p className="muted">
+        {tr("Read-only source configuration. Credentials and stable identity are protected.")}{" "}</p><p>{tr('Changing an existing connection address or credential is not yet supported in the web interface. Do not remove and recreate a source to rotate credentials.')}</p></>}
       <div className="source-panels">
         {visibleGroups.map(({title, fields}) => (
           <section className="source-panel" key={tr(title)}>
@@ -579,7 +606,7 @@ function SourceConfiguration({
           </section>
         ))}
       </div>
-      <p>
+      {section==='identity' && <><p>
         <Link to={scheduleLink}>{tr("Manage automatic sync schedule")}{" "}</Link>
       </p>
       <details className="source-panel">
@@ -596,7 +623,7 @@ function SourceConfiguration({
             <dd>{s.legacy_identity_owner ? tr("Yes") : tr("No")}</dd>
           </div>
         </dl>
-      </details>
+      </details></>}
     </>
   );
 }

@@ -7,7 +7,7 @@ import {useProviders} from './Providers';
 import {composeSources,diagnosticsUsable,completedWithLimitations} from './operations';
 import {MoscowTime,Search,useSnapshot} from './Workspace';
 import {useLanguage} from './language';
-import {interval} from './format';
+import {ScheduleCell} from './ScheduleCell';
 import {tr} from './i18n';
 import {runPath,sourcePath} from './routes';
 import {runStatus} from './status';
@@ -24,13 +24,13 @@ export function BySource(){
  const [lang]=useLanguage(),t=(en:string,ru:string)=>lang==='ru'?ru:en;
  const [q,setQ]=useState('');
  const sources=useResource(fetchSources),diagnostics=useSnapshot(),providers=useProviders();
- const rows=[...providers.rows.map(row=>({...row,level:row.error?'danger':row.kind==='pfsense'?'neutral':'success'})),
+ const rows=[...providers.rows.map(row=>({...row,schedule:row.kind==='pfsense'?<ScheduleCell pf id={row.id.slice(3)} revision={providers.pf.received}/>:row.schedule,level:row.error?'danger':row.kind==='pfsense'?'neutral':'success'})),
   ...composeSources(sources.data??[],diagnostics.data).map(({source:s,diagnostic:d,attention})=>{
    const run=d?.latest_run;
    return {id:s.source_instance,name:s.name,subtitle:s.type==='esxi'?'ESXi':'Proxmox',
     state:tr(attention?.label??(!d?'Status unavailable':!run?'No recorded run':completedWithLimitations(d)?'Completed with limitations':runStatus(run.status).label)),
     level:attention?(attention.priority<3?'danger':'warning'):run?runStatus(run.status).tone:'neutral',
-    last:run?.started_at,schedule:s.enabled&&s.sync_enabled?interval(s.sync_interval_seconds):t('Off','Выкл.'),
+    last:run?.started_at,schedule:s.enabled&&s.sync_enabled?<ScheduleCell id={s.source_instance} revision={sources.received}/>:t('Off','Выкл.'),
     next:s.enabled&&s.sync_enabled?d?.next_expected_at:undefined,
     to:run?runPath(run.run_id):sourcePath(s.source_instance)};
   })].filter(row=>[row.name,row.state,row.subtitle].join(' ').toLowerCase().includes(q.trim().toLowerCase()));

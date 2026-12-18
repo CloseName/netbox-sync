@@ -35,6 +35,7 @@ const errors: Record<string, [string, string]> = {
   SSH_HOST_KEY_CHANGED: ['The SSH host key changed.', 'SSH-ключ устройства изменился. Подключение остановлено.'],
 };
 export function PfSenseConnect({vm,refreshRevision=0,standalone=false}:{vm:PfSenseVM;refreshRevision?:number;standalone?:boolean}){
+ const [editConnection,setEditConnection]=useState(false);
  const [tab,setTab]=useState<ProviderTab>('overview');
  const [enabled,setEnabled]=useState(true),[interval,setIntervalMinutes]=useState(60);
  const [success,setSuccess]=useState('');
@@ -87,15 +88,20 @@ export function PfSenseConnect({vm,refreshRevision=0,standalone=false}:{vm:PfSen
  {schedule}
  {replacing&&<p>{t('Saved address','Сохранённый адрес')}: {savedAddress}<br/>{t('New address','Новый адрес')}: {address}</p>}
  <button className="primary" disabled={busy||refreshing}>{busy?t('Working…','Выполняется…'):replacing?t('Replace address and connect','Заменить адрес и подключиться'):t('Set up and collect','Подключить и собрать')}</button></form>}</>;
- const statusText=<> <p className={status?.status==='CONNECTED'?'pfsense-success':''}>{t('Status','Состояние')}: {({NOT_CONNECTED:t('Not connected','Не подключён'),RUNNING:t('Working…','Выполняется…'),ATTENTION:t('Needs attention','Нужна проверка'),CONNECTED:t('Connected','Подключён')}[String(status?.status)]??'…')}{status?.collected_at?' · '+String(status.collected_at):''}</p></>;
+ const statusText=<> <p className={status?.status==='CONNECTED'?'pfsense-success':''}>{t('Status','Состояние')}: {({NOT_CONNECTED:t('Not connected','Не подключён'),RUNNING:t('Working…','Выполняется…'),ATTENTION:t('Needs attention','Нужна проверка'),CONNECTED:t('Connected','Подключён')}[String(status?.status)]??'…')}{!standalone&&status?.collected_at?' · '+exactTime(String(status.collected_at)):''}</p></>;
  if(standalone)return <>
-  <ProviderTabs value={tab} busy={busy||refreshing} change={next=>{if(tab==='connection')setPassword('');setTab(next);}}/>
+  <ProviderTabs value={tab} busy={busy||refreshing} change={next=>{if(tab==='connection'){setPassword('');setEditConnection(false);}setTab(next);}}/>
    {failure&&<p role="alert">{failure}</p>}
   {success&&<p role="status">{success}</p>}
   {tab==='overview'?<div className="provider-overview">
    <section className="panel">
     <h2>{t('pfSense configuration','Конфигурация pfSense')}</h2>
     {statusText}
+    <dl className="provider-facts">
+     <div><dt>{t('VM','ВМ')}</dt><dd>{vm.name}</dd></div>
+     <div><dt>{t('Cluster','Кластер')}</dt><dd>{vm.cluster}</dd></div>
+     <div><dt>{t('Address','Адрес')}</dt><dd>{savedAddress||vm.address||'—'}</dd></div>
+    </dl>
     {!!status?.collected_at&&<p>{t('Last collection: ','Последний сбор: ')}{exactTime(String(status.collected_at))}</p>}
     <a target="_blank" rel="noreferrer" href={vm.url}>{t('View in NetBox','Просмотр в NetBox')} ↗</a>
     <p className="muted">{t('pfSense data is read-only in NetBox.','Данные pfSense в NetBox доступны только для просмотра.')}</p>
@@ -103,10 +109,20 @@ export function PfSenseConnect({vm,refreshRevision=0,standalone=false}:{vm:PfSen
    </section>
    <aside className="panel"><h2>{t('Collection','Управление сбором')}</h2>
     <p>{!status?.ssh_port?'—':status.sync_enabled?String(status.interval_minutes??'—')+t(' min',' мин'):t('Manual collection','Ручной сбор')}</p>
+    <button className="plain" type="button" disabled={busy||refreshing} onClick={()=>setTab('schedule')}>{t('Schedule','Расписание')} ›</button>
     {canCollect&&<button className="primary" disabled={busy||refreshing||!status?.ssh_port} onClick={()=>void run('collect')}>{t('Collect now','Собрать сейчас')}</button>}
    </aside></div>
    :tab==='connection'?<section className="panel provider-form">
-     <p>{t('Connect once to create the NetBox Sync account and collect data. Your administrator password is not saved.','Подключитесь один раз: Sync создаст учётную запись NetBox Sync и соберёт данные. Пароль администратора не сохраняется.')}</p> <p>{t('pfSense CE 2.6.0+ (2.x RELEASE) · SSH enabled · LDAP or local administrator with Diagnostics: Command access.','pfSense CE 2.6.0+ (2.x RELEASE) · SSH включён · Администратор LDAP или локальный с доступом к Diagnostics: Command.')}</p>{connection}
+     {status?.ssh_port&&!editConnection?<><h2>{t('Connection','Подключение')}</h2>
+       <dl className="provider-facts">
+         <div><dt>{t('VM','ВМ')}</dt><dd>{vm.name}</dd></div>
+         <div><dt>{t('Cluster','Кластер')}</dt><dd>{vm.cluster}</dd></div>
+         <div><dt>{t('Address','Адрес')}</dt><dd>{savedAddress||vm.address||'—'}{status.port?':'+String(status.port):''}</dd></div>
+         <div><dt>{t('Verify TLS certificate','Проверять TLS-сертификат')}</dt><dd>{typeof status.verify_tls!=='boolean'?'—':status.verify_tls?t('Yes','Да'):t('No','Нет')}</dd></div>
+         <div><dt>SSH</dt><dd>{String(status.ssh_port)}</dd></div>
+       </dl>
+       {allowed&&<button disabled={busy||refreshing} onClick={()=>setEditConnection(true)}>{t('Edit connection','Изменить подключение')}</button>}
+     </>:<><p>{t('Connect once to create the NetBox Sync account and collect data. Your administrator password is not saved.','Подключитесь один раз: Sync создаст учётную запись NetBox Sync и соберёт данные. Пароль администратора не сохраняется.')}</p> <p>{t('pfSense CE 2.6.0+ (2.x RELEASE) · SSH enabled · LDAP or local administrator with Diagnostics: Command access.','pfSense CE 2.6.0+ (2.x RELEASE) · SSH включён · Администратор LDAP или локальный с доступом к Diagnostics: Command.')}</p>{connection}</>}
    </section>:<section className="panel provider-form">
     {!!status?.ssh_port?<form onSubmit={event=>{event.preventDefault();if(canCollect&&!busy&&!refreshing)void run('schedule')}}>
       <fieldset disabled={!canCollect||busy||refreshing}>{schedule}

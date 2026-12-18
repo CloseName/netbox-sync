@@ -21,11 +21,10 @@ import {
   Pagination,
   Timestamp,
 } from "../ui/primitives";
-import { interval } from "../ui/format";
+import {ScheduleCell} from "../ui/ScheduleCell";
 import { composeSources, querySources } from "../ui/operations";
 import { sourcePath } from "../ui/routes";
 export function SourcesListPage() {
-  const [selected,setSelected]=useState<Set<string>>(new Set());
   const [language]=useLanguage(),t=(en:string,ru:string)=>language==='ru'?ru:en;
   const canSchedule = usePermission('source.schedule');
   const canRemove = usePermission('source.remove');
@@ -70,14 +69,12 @@ export function SourcesListPage() {
   // Browser history changes before React commits a navigation transition.
   // Read that URL so rapid filter edits cannot resurrect a just-cleared query.
   const change = (key: string, value: string) => {
-    setSelected(new Set());
     const next = new URLSearchParams(window.location.search);
     value ? next.set(key, value) : next.delete(key);
     if (key !== "page") next.delete("page");
     if (key === "attention") next.delete("health");
     setParams(next, { replace: key === "q" });
   };
-  useEffect(()=>setSelected(new Set()),[location.search]);
   const refresh = () => {
     providers.refresh();
     sources.refresh();
@@ -123,7 +120,7 @@ export function SourcesListPage() {
       <PageHeader
         title={tr("Sources")}
         actions={<div className="sources-actions">
-          {allowBulk&&<button type="button" aria-pressed={bulk} onClick={()=>{setBulk(!bulk);setSelected(new Set())}}>{t('Bulk actions','Массовые действия')}</button>}
+          {allowBulk&&<button type="button" aria-pressed={bulk} onClick={()=>{setBulk(true)}}>{t('Bulk actions','Массовые действия')}</button>}
           {canRegister&&<Link className="button primary" to="/sources/add"><span aria-hidden="true">＋ </span>{tr("Add Source")}</Link>}
         </div>}
       />
@@ -163,7 +160,7 @@ export function SourcesListPage() {
         <p className="muted evidence">
         {tr("Sources received")}{" "}<Timestamp value={sources.received} /> {tr("· Diagnostics checked")}{" "}<Timestamp value={diagnostics.data?.generated_at} />{tr(". Configuration is not a connectivity check.")}{" "}</p>
       </details>
-        {canSelect && <SourcesBulkActions selected={result.rows.map(r=>r.source).filter(s=>selected.has(s.source_instance))} refresh={refresh}/>}
+        {canSelect && <SourcesBulkActions available={result.rows.map(r=>r.source)} close={()=>setBulk(false)} refresh={refresh}/>}
         <Pagination page={result.page} size={result.query.size} total={result.total} change={change}/>
       </div>
       {sources.loading && !sources.data ? (
@@ -191,7 +188,6 @@ export function SourcesListPage() {
                   {tr("Registered sources with configuration and diagnostic evidence")}{" "}</caption>
                 <thead>
                   <tr>
-                    {canSelect && <th scope="col"><input type="checkbox" aria-label={t("Select this page","Выбрать эту страницу")} checked={result.rows.length>0&&result.rows.every(r=>selected.has(r.source.source_instance))} onChange={e=>setSelected(new Set(e.target.checked?result.rows.map(r=>r.source.source_instance):[]))}/></th>}
                     {heading("Source", "name")}
 
                     {heading("Last result", "attention")}
@@ -202,15 +198,14 @@ export function SourcesListPage() {
                 </thead>
                 <tbody>
                   {external.map(row=><tr key={row.id}>
-                    {canSelect&&<td/>}
                     <th scope="row"><Link onClick={()=>remember(row.to)} to={row.to}>{row.name}</Link><small>{row.subtitle}</small></th>
                     <td className="registry-result"><Link to={row.to}><span className={'badge badge-'+(row.error?'danger':row.kind==='pfsense'?'neutral':'success')}>{row.state}</span></Link></td>
                     <td className="registry-platform"><span><ProviderIcon provider={row.kind}/>{row.kind==='selectel'?'Selectel':'pfSense'}</span></td>
-                    <td>{row.schedule}</td>
+                    <td>{row.kind==='pfsense'?<ScheduleCell pf id={row.id.slice(3)} revision={providers.pf.received}/>:row.schedule}</td>
                   </tr>)}
                   {result.rows.map(
                     ({ source: s, diagnostic: d }) => (
-                      <tr key={s.source_instance}>{canSelect && <td><input type="checkbox" aria-label={t("Select ","Выбрать ")+s.name} checked={selected.has(s.source_instance)} onChange={e=>setSelected(before=>{const next=new Set(before);e.target.checked?next.add(s.source_instance):next.delete(s.source_instance);return next;})}/></td>}
+                      <tr key={s.source_instance}>
                         <th scope="row">
                           <Link
                             title={[s.address,s.site_slug,s.cluster_name].filter(Boolean).join(" · ")} to={sourcePath(s.source_instance)}
@@ -229,7 +224,7 @@ export function SourcesListPage() {
                         <td className="registry-platform"><span><ProviderIcon provider={s.type}/>{s.type==='esxi'?'ESXi':'Proxmox'}</span></td>
                         <td>
                           {s.enabled && s.sync_enabled ? (
-                            <>{interval(s.sync_interval_seconds)}</>
+                            <><ScheduleCell id={s.source_instance} revision={sources.received}/></>
                           ) : (
                             <span title={tr("Automatic sync off")}>{t('Off','Выкл.')}</span>
                           )}

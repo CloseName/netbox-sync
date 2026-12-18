@@ -76,7 +76,7 @@ export function App() {
           <Brand />
         </Link>
         <SessionControls/>
-        <span className="version">NetBox Sync · v1.0 RC2</span>
+        <span className="version">NetBox Sync · v1.0 RC3</span>
       </header>
       <div className="app-layout">
         <nav

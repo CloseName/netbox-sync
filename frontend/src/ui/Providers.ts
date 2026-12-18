@@ -17,13 +17,19 @@ export function useProviders(){
  const rows:ProviderRow[]=[];
  for(const a of cloud.data?.items??[]){
   if(a.deleted)continue;
+  const schedule=a.schedule;
+  const cadence=!schedule || schedule.kind==='off' || a.enabled===false ? t('Off','Выкл.') :
+    [schedule.kind==='days'?t('Every ','Каждые ')+schedule.days+t(' d',' дн.'):
+      schedule.kind==='monthly'?t('Monthly, ','Ежемесячно, ')+schedule.day:
+      t('Dates','Даты')+' ('+(schedule.dates?.length??0)+')',schedule.time,
+      schedule.timezone==='Europe/Moscow'?t('MSK','МСК'):schedule.timezone].filter(Boolean).join(' · ');
   const error=!!a.error||a.status==='attention';
   rows.push({kind:'selectel',id:'account-'+a.account,to:'/sources/selectel#account-'+a.account,
    name:a.name,subtitle:'№ '+a.account,error,
    state:error?t('Review collection','Проверь сбор'):a.enabled===false?t('Disabled','Отключён'):
     a.status==='completed'?t('Import confirmed','Импорт подтверждён'):a.status==='running'?t('Running','В работе'):
     t('Open account','Открыть аккаунт'),
-   schedule:!a.schedule||a.schedule.kind==='off'?t('Off','Выкл.'):a.schedule.time||t('Scheduled','Включено'),
+   schedule:cadence,
    last:a.finished_at?new Date(a.finished_at*1000).toISOString():undefined,
    next:a.next_run?new Date(a.next_run*1000).toISOString():undefined});
  }

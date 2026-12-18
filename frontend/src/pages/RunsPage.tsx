@@ -1,5 +1,5 @@
 import {BySource,RunTabs} from '../ui/BySource';
-import {PageClock,useSnapshot} from '../ui/Workspace';
+import {MoscowTime,PageClock,useSnapshot} from '../ui/Workspace';
 import {useLanguage} from '../ui/language';
 import {SourceNames,SourceName,useSourceNames} from '../ui/SourceNames';
 import {tr} from "../ui/i18n";
@@ -155,7 +155,12 @@ function RunResults({ query, clear }: { query: string; clear: () => void }) {
     <>
       <div className="evidence-toolbar">
         <details><summary>{tr('Details')}</summary><p className="muted">
-          {tr(planExplanation)} {tr("Newest first; up to 50 runs per request.")}{" "}</p></details>
+          {tr(planExplanation)} {tr("Newest first; up to 50 runs per request.")}{" "}</p>
+      {diagnostics.data && (
+        <p className="muted">
+          {tr("Stale evidence:")}{" "}<Timestamp value={diagnostics.data.generated_at} />{tr(". Up to 100 oldest stale runs; absence from this sample does not confirm completion.")}{" "}</p>
+      )}
+        </details>
         <button
           disabled={runs.loading || diagnostics.loading}
           onClick={() => {
@@ -171,10 +176,6 @@ function RunResults({ query, clear }: { query: string; clear: () => void }) {
         label={tr("diagnostic evidence")}
         evidenceAt={diagnostics.data?.generated_at}
       />
-      {diagnostics.data && (
-        <p className="muted">
-          {tr("Stale evidence:")}{" "}<Timestamp value={diagnostics.data.generated_at} />{tr(". Up to 100 oldest stale runs; absence from this sample does not confirm completion.")}{" "}</p>
-      )}
       {diagnostics.data &&
         diagnostics.data.components.run_history.status !== "HEALTHY" && (
           <p className="muted">
@@ -257,29 +258,8 @@ function RunTable({
       <table>
         <thead>
           <tr>
-            {[
-              "Started",
-              "Source",
-              "Trigger",
-              "Outcome",
-              "Duration",
-              "Plan actions",
-              "Attention",
-            ].map((s, i) => (
-              <th
-                scope="col"
-                className={
-                  i === 4
-                    ? "optional-duration"
-                    : i === 5
-                      ? "optional-actions"
-                      : ""
-                }
-                key={s}
-              >
-                {tr(s)}
-              </th>
-            ))}
+            {["Started","Source","Outcome","Trigger"].map(label=>
+              <th scope="col" key={label}>{tr(label)}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -293,7 +273,7 @@ function RunTable({
               <tr key={run.run_id}>
                 <td>
                   <Link to={runPath(run.run_id)} state={{ runsQuery: context }}>
-                    <Timestamp value={run.started_at} />
+                    <MoscowTime value={run.started_at} />
                   </Link>
                 </td>
                 <td>
@@ -306,17 +286,19 @@ function RunTable({
                       : tr("VMware ESXi")}
                   </small>
                 </td>
-                <td>{run.trigger === "manual" ? tr("Manual") : tr("Scheduled")}</td>
                 <td>
                   <Link to={runPath(run.run_id)} state={{ runsQuery: context }}>
                     <Badge value={runStatus(run.status, stale)} />
                   </Link>
                 </td>
-                <td className="optional-duration">
-                  {duration(run.duration_ms)}
-                </td>
-                <td className="optional-actions">{planActions(run)}</td>
-                <td>{tr(runAttention(run, stale))}</td>
+                <td><details className="run-extra">
+                  <summary>{run.trigger === "manual" ? tr("Manual") : tr("Scheduled")}</summary>
+                  <dl>
+                    <dt>{tr("Duration")}</dt><dd>{duration(run.duration_ms)}</dd>
+                    <dt>{tr("Plan actions")}</dt><dd>{planActions(run)}</dd>
+                    <dt>{tr("Attention")}</dt><dd>{tr(runAttention(run, stale))}</dd>
+                  </dl>
+                </details></td>
               </tr>
             );
           })}

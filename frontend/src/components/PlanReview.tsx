@@ -18,13 +18,32 @@ import {
 } from "../ui/plan";
 import type { PlanView } from "../ui/plan";
 import { Badge, Timestamp } from "../ui/primitives";
+export function OperationTotals({plan}:{plan:SyncPlan}) {
+  const [language]=useLanguage();
+  const grouped=new Map<string,{create:number;update:number}>();
+  for (const item of plan.items) {
+    if ((item.action!=='CREATE' && item.action!=='UPDATE') || observationRefreshOnly(item)) continue;
+    const counts=grouped.get(item.object_kind) ?? {create:0,update:0};
+    if (item.action==='CREATE') counts.create++;
+    else counts.update++;
+    grouped.set(item.object_kind,counts);
+  }
+  if(!grouped.size || plan.conflicts?.length) return null;
+  return <div className="operation-totals"><table>
+    <thead><tr><th>{language==='ru'?'Объекты':'Objects'}</th><th>{tr('Create')}</th><th>{tr('Update')}</th></tr></thead>
+    <tbody>{Array.from(grouped,([kind,counts])=><tr key={kind}>
+      <th scope="row">{tr(kindLabel(kind))}</th><td>{counts.create}</td><td>{counts.update}</td>
+    </tr>)}</tbody>
+  </table></div>;
+}
+
 export function PlanSummary({ plan }: { plan: SyncPlan }) {
   const [language]=useLanguage();
   if(plan.conflicts?.length)return <p role="status">{language==='ru'?'Подсчёт изменений не завершён: план заблокирован.':'Change calculation is incomplete: the plan is blocked.'}</p>;
   const refreshes = plan.items.filter(observationRefreshOnly).length;
   const counts = planCounts(plan.items.filter(item=>!observationRefreshOnly(item)));
   return (
-    <dl className="sync-summary"><div><dt>{tr("Unique changed objects")}</dt><dd>{changedObjectCount(plan.items)}</dd></div>
+    <dl className="sync-summary"><div><dt>{language==='ru'?'Объектов к записи':tr("Unique changed objects")}</dt><dd>{changedObjectCount(plan.items)}</dd></div>
       {Object.entries(counts)
         .filter(
           ([action, n]) =>
@@ -33,7 +52,7 @@ export function PlanSummary({ plan }: { plan: SyncPlan }) {
         )
         .map(([action, count]) => (
           <div key={action}>
-            <dt>{tr(countLabels[action as keyof typeof countLabels])}</dt>
+            <dt>{(language==='ru' && ({CREATE:'Создать',UPDATE:'Обновить',REVIEW_REQUIRED:'Проверить',BLOCKED:'Блокируют'} as Record<string,string>)[action]) || tr(countLabels[action as keyof typeof countLabels])}</dt>
             <dd>{count}</dd>
           </div>
         ))}
@@ -45,13 +64,14 @@ export function PlanReview({
   plan,
   received,
   previous,
-  toolbar,
+  toolbar, footer,
   executionBlocked = false,
 }: {
   plan: SyncPlan;
   received: string;
   previous: boolean;
   toolbar?: ReactNode;
+  footer?: ReactNode;
   executionBlocked?: boolean;
 }) {
   const [language]=useLanguage(),t=(en:string,ru:string)=>language==='ru'?ru:en;
@@ -64,6 +84,7 @@ export function PlanReview({
     [kind, setKind] = useState(""),
     [search, setSearch] = useState("");
   const [page,setPage]=useState(1),[size,setSize]=useState(50);
+  const changes = planCounts(plan.items.filter(item=>!observationRefreshOnly(item)));
   const rows = filterPlan(plan.conflicts?.length?plan.items.filter(item=>item.action!=='BLOCKED'):plan.items, view, action, kind, search);
   const current=Math.max(1,Math.min(page,Math.ceil(rows.length/size)));
   const groups=rows.slice((current-1)*size,current*size).reduce((map,item)=>{const name=planParent(item,plan.items)||readablePlanItem(item,plan.items).name;map.set(name,[...(map.get(name)??[]),item]);return map;},new Map<string,SyncPlanItem[]>());
@@ -85,11 +106,10 @@ export function PlanReview({
             icon: executionBlocked ? "!" : previous ? "◷" : plan.apply_allowed ? "✓" : "!",
           }}
         />
+        <PlanSummary plan={plan} />
         {toolbar}
       </div>
-      <p className="muted">
-        {tr("Plan received")}{" "}<Timestamp value={received} />{tr(". The plan is checked again before sync.")}{" "}</p>
-      <PlanSummary plan={plan} />
+
       {plan.items.some(observationRefreshOnly) && <p className="muted">{tr('Observation time alone does not enable manual sync. The date is saved when synchronizing content changes.')} <button onClick={()=>{setView('Observation time');setAction('');setKind('');setSearch('');setPage(1);}}>{tr('Show observation time updates')}</button></p>}
       {plan.items.some(item=>['IP_OBSERVATION_ONLY','MAC_OBSERVATION_ONLY'].includes(item.reason_code))&&<section className="sync-attention" aria-label={t('Incomplete network assignments','Неполные сетевые назначения')}>
         <h4>{t('Some network assignments require review','Часть сетевых назначений требует проверки')}</h4>
@@ -97,8 +117,6 @@ export function PlanReview({
         <details><summary>{t('Show observations','Показать наблюдения')}</summary><ul>{plan.items.filter(item=>['IP_OBSERVATION_ONLY','MAC_OBSERVATION_ONLY'].includes(item.reason_code)).map(item=><li key={item.reason_code+item.external_id}>{item.name}<ul>{observationLines(item,t('global table','глобальная таблица')).map((line,index)=><li key={index}>{line}</li>)}</ul></li>)}</ul></details>
       </section>}
       {!!planCounts(plan.items).UNSUPPORTED&&<button onClick={()=>{setView('Attention');setAction('UNSUPPORTED');setKind('');setSearch('');setPage(1);}}>{tr('Show unsupported categories')}</button>}
-      {!plan.conflicts?.length&&<p className="muted">
-        {tr("Create and Update count operations, not unique objects. Other counts describe plan rows. Filters change this view only; sync submits the entire reviewed plan.")}{" "}</p>}
       {plan.items.filter(item=>policyRow(item)&&!plan.conflicts?.length).map((item, i) => (
         <p className="sync-safety" key={i}>
           {tr("Retention policy:")}{" "}{planReason(item)}
@@ -128,23 +146,29 @@ export function PlanReview({
       <div className="sync-filters">
         <div className="view-options green-filters" role="group" aria-label={tr("Plan view")}>
           {(["Changes", "Attention", "Observation time", "All"] as PlanView[]).map((value) => (
-            <button
+            <Fragment key={value}><button
               key={value}
-              aria-pressed={view === value}
+              aria-pressed={view === value && !action}
               onClick={() => {
                 setView(value);
+                setAction("");
                 setPage(1);
               }}
             >
               {tr(value)}
             </button>
-          ))}
+          {value==='Changes'&&(['CREATE','UPDATE'] as const).map(code=><button key={code} aria-pressed={view==='Changes'&&action===code}
+            onClick={()=>{setView('Changes');setAction(code);setPage(1)}}>
+            {tr(actionLabels[code])} <small>{changes[code]}</small>
+          </button>)}
+          </Fragment>))}
         </div>
         <label>
-          {tr("Action")}{" "}<select
+          <span className="sr-only">{tr("Action")}</span><select
             value={action}
             onChange={(e) => {
               setAction(e.target.value);
+              if(e.target.value) setView('All');
               setPage(1);
             }}
           >
@@ -157,7 +181,7 @@ export function PlanReview({
           </select>
         </label>
         <label>
-          {tr("Object kind")}{" "}<select
+          <span className="sr-only">{tr("Object kind")}</span><select
             value={kind}
             onChange={(e) => {
               setKind(e.target.value);
@@ -179,7 +203,7 @@ export function PlanReview({
           </select>
         </label>
         <label>
-          {tr("Search plan")}{" "}<input
+          <span className="sr-only">{tr("Search plan")}</span><input placeholder={t('Object, field or value','Объект, поле или значение')}
             type="search"
             value={search}
             onChange={(e) => {
@@ -188,12 +212,12 @@ export function PlanReview({
             }}
           />
         </label>
+        <div className="registry-actions"><small className="sr-only">{rows.length} {tr("rows in this view")}</small><Pagination page={current} total={rows.length} size={size} change={(key,value)=>{if(key==='page')setPage(Number(value));else{setSize(Number(value));setPage(1);}}}/></div>
       </div>
-      <div className="registry-actions"><small>{rows.length} {tr("rows in this view")}</small><Pagination page={current} total={rows.length} size={size} change={(key,value)=>{if(key==='page')setPage(Number(value));else{setSize(Number(value));setPage(1);}}}/></div>
       {!rows.length && (
         <p>{tr("No rows in this view. Review the summary or choose All.")}{" "}</p>
       )}
-      <div className="plan-rows diff-rows" tabIndex={0}>
+      <div className="plan-rows diff-rows" key={JSON.stringify([current,view,kind,action,search,size])} tabIndex={0}>
         {!!rows.length&&<div className="grid-heading"><span>{tr("Action")}</span><span>{t("Object","Объект")}</span><span>{t("Field","Поле")}</span><span>{tr("NetBox before")}</span><span>{tr("Proposed")}</span></div>}
         {[...groups].map(([parent,items])=><Fragment key={parent}>{(items.length>1||planParent(items[0],plan.items))&&<h4>{parent}</h4>}{items.map((item) => (
           <PlanRow key={plan.items.indexOf(item)} item={readablePlanItem(item, plan.items)} raw={item} />
@@ -201,8 +225,14 @@ export function PlanReview({
       </div>
 
       </>}
+      <div className="review-footer">
+        <p>{t("Filters affect only this view. Sync submits the entire reviewed plan.","Фильтры меняют только просмотр. Подтверждается весь план.")}</p>
+        {footer}
+      </div>
       <details className="sync-technical">
         <summary>{tr("Plan technical details")}{" "}</summary>
+        <p>{tr("Plan received")}{" "}<Timestamp value={received} />{tr(". The plan is checked again before sync.")}</p>
+        <p>{tr("Create and Update count operations, not unique objects. Other counts describe plan rows. Filters change this view only; sync submits the entire reviewed plan.")}</p>
         <dl className="source-facts">
           {Object.entries({
             Digest: plan.digest,

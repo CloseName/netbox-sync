@@ -1,6 +1,6 @@
 # Frontend
 
-Green UI v1.0 RC2 uses React Router with browser history.
+Green UI v1.0 RC3 uses React Router with browser history.
 Routes: Problems `/`, Sources `/sources`, registration `/sources/add`,
 source sections `/sources/:sourceInstance/*`, Runs `/runs`, run `/runs/:runId`,
 Diagnostics `/diagnostics`, and system health `/system`. Provider pages include
@@ -82,7 +82,28 @@ native controls, labeled filters, sortable table headers, controlled table overf
 and reduced-motion rules. Browser checks cover navigation, direct refresh, basic
 keyboard access and overflow; they are not a WCAG conformance certification.
 
-## RC2 verification scope
+## RC3 desktop behavior
+
+The source configuration menu groups team, NetBox placement, networks, connection
+and removal under permission checks. Placement and network settings share one
+revision and one review. A queued removal reopens the progress view on entry.
+The schedule editor opens with the saved baseline for authorized users.
+The registry DTO has no calendar. Visible enabled hypervisors use the schedule
+endpoint and pfSense uses status, with up to four concurrent reads across
+the table. Failed reads do not fall back to a potentially misleading interval.
+Bulk actions only select hypervisors on the current registry page. Search in
+the drawer narrows the visible choices. Closing a nested review keeps selection.
+
+Saved discovery projects disks, NICs and IPs from the returned properties.
+An adapter address is not also counted from the same guest's summary. Equal
+addresses on distinct adapters remain separate observations. These are counts
+of returned data, not proof of complete coverage or new NetBox assignments.
+The plan adds field/value search, create/update shortcuts and a full-plan
+operation breakdown by endpoint. Counts of operations can differ from the
+number of unique mutation targets. The journal shows Moscow timestamps,
+source, outcome and trigger. Open the trigger for duration, counts and attention.
+
+## RC3 verification scope
 
 Compare the local authenticated build against Green v0.9.3 using the same
 viewport, language and theme. Verify the default Problems route, responsive
@@ -99,8 +120,8 @@ The live setup, access, credential and removal forms still have additional
 controls compared with the standalone v0.9.3 prototype. The pfSense status
 endpoint provides collection state. The NetBox link leads to the read-only
 inventory. Do not populate example records when inventory data is absent.
-Use the existing test-only release process separately. An RC1 pin does not
-authorize RC2. Browser fixtures cannot verify a live NetBox or provider.
+Use the existing test-only release process separately. A previous candidate pin does not
+authorize RC3. Browser fixtures cannot verify a live NetBox or provider.
 
 ## Source Detail and Schedule (UI-2)
 
