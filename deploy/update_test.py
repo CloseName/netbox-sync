@@ -35,8 +35,11 @@ SERVICES = tuple(
 SCHEDULER = "netbox-sync-schedule-worker"
 
 # Reviewed together in the updater checkout. Never read these from the candidate.
-RC_BRANCH = "codex/green-ui-v1-rc1"
-RC_COMMIT = "61bc492dbf80f307a7248cf7f182513dc443f8e1"
+RC_BRANCH = "codex/green-ui-v1-rc3"
+RC_COMMIT = "4e7fe2ca361cb57ca83db80c438249b6e676aede"
+RC_PARENT = "727c5b84d3b9ce65325312cb3ba3c6d3284b343a"
+PREVIOUS_BRANCH = "codex/green-ui-v1-rc1"
+PREVIOUS_COMMIT = "61bc492dbf80f307a7248cf7f182513dc443f8e1"
 RC_BASE = "0f5473b9226a6e4569b612c8d043f42b3054c803"
 
 
@@ -111,26 +114,38 @@ def check_schedulers(root):
         raise UpdateError("Test schedule worker must be stopped.")
 
 
+def rc_transition(commit):
+    """Return target branch, required running release and exact Git ancestry."""
+    if commit == RC_COMMIT:
+        return RC_BRANCH, PREVIOUS_COMMIT, (RC_COMMIT, RC_PARENT, RC_BASE)
+    if commit == PREVIOUS_COMMIT:
+        return PREVIOUS_BRANCH, RC_COMMIT, (PREVIOUS_COMMIT, RC_BASE)
+    raise UpdateError("RC commit differs from the reviewed SHA.")
+
+
 def check_revision(source, commit, allow_rc):
-    """Keep normal ancestry checks. An RC is one reviewed UI commit on the installed base."""
+    """Keep normal ancestry checks and restrict RC mode to the two reviewed trees."""
     git = ("git", "-C", str(source), "--no-replace-objects")
     if not allow_rc:
         run(*git, "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main")
         return
-    if commit != RC_COMMIT:
-        raise UpdateError("RC commit differs from the reviewed SHA.")
+    branch, _, chain = rc_transition(commit)
     if run(*git, "rev-parse", "--verify", "refs/remotes/origin/main") != RC_BASE:
         raise UpdateError("Fetched main differs from the reviewed RC base.")
-    if run(*git, "rev-parse", "--verify", "refs/remotes/origin/" + RC_BRANCH) != commit:
+    if run(*git, "rev-parse", "--verify", "refs/remotes/origin/" + branch) != commit:
         raise UpdateError("Fetched RC branch differs from the reviewed SHA.")
-    ref = "refs/heads/" + RC_BRANCH
+    ref = "refs/heads/" + branch
     if run(*git, "ls-remote", "--exit-code", "--refs", "origin", ref) != commit + "\t" + ref:
         raise UpdateError("Remote RC branch moved. Stop for review.")
-    if run(*git, "rev-list", "--parents", "-n", "1", commit) != commit + " " + RC_BASE:
-        raise UpdateError("RC must be a single commit directly on the reviewed base.")
+    for child, parent in zip(chain, chain[1:]):
+        if run(*git, "rev-list", "--parents", "-n", "1", child) != child + " " + parent:
+            raise UpdateError("RC history differs from the reviewed chain.")
     paths = run(*git, "diff", "--no-renames", "--name-only", "-z", RC_BASE, commit, "--")
+    allowed = {"docs/frontend.md"}
+    if commit == RC_COMMIT:
+        allowed.update({"frontend/tests/green-review.test.mjs", "frontend/tests/onboarding-form.test.mjs"})
     for path in paths.rstrip("\0").split("\0"):
-        if path != "docs/frontend.md" and not path.startswith(("frontend/src/", "frontend/e2e/")):
+        if path not in allowed and not path.startswith(("frontend/src/", "frontend/e2e/")):
             raise UpdateError("RC includes changes outside the reviewed UI scope.")
 
 
@@ -154,17 +169,19 @@ def preflight(root, source, commit, allow_rc=False):
     ):
         raise UpdateError("Unexpected Git origin.")
     check_revision(source, commit, allow_rc)
-    if allow_rc and current != root / "releases" / RC_BASE:
-        raise UpdateError("Install and verify the reviewed base release before RC.")
+    if allow_rc:
+        branch, required, _ = rc_transition(commit)
+        if current != root / "releases" / required:
+            raise UpdateError(f"Expected running release {required} for this RC transition.")
     if shutil.disk_usage(root).free < 3 * 1024**3:
         raise UpdateError("Less than 3 GiB free; inspect disk usage, do not auto-prune.")
     check_configuration(root)
     check_schedulers(root)
     if allow_rc:
-        verify_runtime(root, RC_BASE)
+        verify_runtime(root, required)
     run(sys.executable, str(source / "deploy/install.py"), "--root", str(root), "--ingress-mode", "external", "--check")
     if allow_rc:
-        print("RC_VERIFIED:", RC_BRANCH, commit, "BASE:", RC_BASE, flush=True)
+        print("RC_VERIFIED:", branch, commit, "BASE:", RC_BASE, "FROM:", required, flush=True)
     return current
 
 
@@ -264,7 +281,7 @@ def verify_runtime(root, commit):
 def main(argv=None):
     """Require an explicit immutable release and idle acknowledgement for mutation."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--allow-rc", action="store_true", help="Allow only the reviewed test frontend candidate")
+    parser.add_argument("--allow-rc", action="store_true", help="Allow only the reviewed RC1 to RC3 transition or its reverse")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--with-guard", action="store_true", help="Update the known test Guard without backups, then reconcile receipts")

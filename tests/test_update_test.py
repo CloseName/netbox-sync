@@ -461,9 +461,22 @@ def rc_repo(tmp_path, monkeypatch):
     updater.run(*git, "remote", "add", "origin", str(repo))
     updater.run(*git, "commit", "--quiet", "--allow-empty", "-m", "stable")
     base = updater.run(*git, "rev-parse", "HEAD")
-    updater.run(*git, "switch", "-c", updater.RC_BRANCH)
+    updater.run(*git, "switch", "-c", updater.PREVIOUS_BRANCH)
     (repo / "frontend/src").mkdir(parents=True)
-    (repo / "frontend/src/main.tsx").write_text("ui")
+    (repo / "frontend/src/main.tsx").write_text("rc1")
+    updater.run(*git, "add", "frontend")
+    updater.run(*git, "commit", "--quiet", "-m", "previous")
+    monkeypatch.setattr(updater, "PREVIOUS_COMMIT", updater.run(*git, "rev-parse", "HEAD"))
+    updater.run(*git, "switch", "-c", updater.RC_BRANCH, base)
+    (repo / "frontend/src").mkdir(parents=True, exist_ok=True)
+    (repo / "frontend/src/main.tsx").write_text("rc2")
+    updater.run(*git, "add", "frontend")
+    updater.run(*git, "commit", "--quiet", "-m", "parent")
+    monkeypatch.setattr(updater, "RC_PARENT", updater.run(*git, "rev-parse", "HEAD"))
+    (repo / "frontend/src/main.tsx").write_text("rc3")
+    (repo / "frontend/tests").mkdir()
+    for name in ("green-review", "onboarding-form"):
+        (repo / f"frontend/tests/{name}.test.mjs").write_text("test")
     updater.run(*git, "add", "frontend")
     updater.run(*git, "commit", "--quiet", "-m", "candidate")
     commit = updater.run(*git, "rev-parse", "HEAD")
@@ -479,6 +492,9 @@ def test_rc_exact_candidate_requires_explicit_opt_in(rc_repo):
     with pytest.raises(subprocess.CalledProcessError):
         updater.check_revision(repo, commit, False)
     updater.check_revision(repo, commit, True)
+    updater.check_revision(repo, updater.PREVIOUS_COMMIT, True)
+    with pytest.raises(updater.UpdateError):
+        updater.check_revision(repo, updater.RC_PARENT, True)
     with pytest.raises(updater.UpdateError):
         updater.check_revision(repo, base, True)
     assert updater.run(*git, "status", "--porcelain") == ""
@@ -495,10 +511,19 @@ def test_rc_rejects_moved_fetched_or_advertised_branch(rc_repo, ref):
         updater.check_revision(repo, commit, True)
 
 
-@pytest.mark.parametrize("path", ["deploy/install.py", "frontend/package.json", "netbox_sync/api.py"])
+def test_rc_rollback_rejects_moved_live_branch(rc_repo):
+    repo, git, base, _ = rc_repo
+    updater.run(*git, "update-ref", "refs/heads/" + updater.PREVIOUS_BRANCH, base)
+    with pytest.raises(updater.UpdateError, match="Remote RC branch moved"):
+        updater.check_revision(repo, updater.PREVIOUS_COMMIT, True)
+
+
+@pytest.mark.parametrize("path", [
+    "deploy/install.py", "frontend/package.json", "netbox_sync/api.py", "frontend/tests/other.test.mjs",
+])
 def test_rc_rejects_changes_outside_ui_even_if_pinned(rc_repo, monkeypatch, path):
     repo, git, _, _ = rc_repo
-    (repo / path).parent.mkdir(exist_ok=True)
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
     (repo / path).write_text("change")
     updater.run(*git, "add", path)
     updater.run(*git, "commit", "--quiet", "--amend", "--no-edit")
@@ -535,10 +560,13 @@ def test_rc_cli_defaults_to_read_only_and_rechecks_before_apply(monkeypatch):
     assert calls == [(updater.RC_COMMIT, True)] * 2
 
 
-def test_rc_preflight_requires_healthy_installed_base(monkeypatch, config):
+@pytest.mark.parametrize("rollback", [False, True])
+def test_rc_preflight_requires_healthy_opposite_release(monkeypatch, config, rollback):
+    target = updater.PREVIOUS_COMMIT if rollback else updater.RC_COMMIT
+    running = updater.RC_COMMIT if rollback else updater.PREVIOUS_COMMIT
     root = config
     source = root / "repo"
-    release = root / "releases" / updater.RC_BASE
+    release = root / "releases" / running
     resolve = Path.resolve
     monkeypatch.setattr(Path, "resolve", lambda p, *a, **kw: release if p == root / "current" else resolve(p, *a, **kw))
     monkeypatch.setattr(updater, "ROOT", root)
@@ -551,7 +579,7 @@ def test_rc_preflight_requires_healthy_installed_base(monkeypatch, config):
         if "remote" in args:
             return "https://github.com/CloseName/netbox-sync"
         if "rev-parse" in args:
-            return updater.RC_COMMIT
+            return target
         if "--check" in args:
             calls.append("install-check")
         return ""
@@ -560,22 +588,23 @@ def test_rc_preflight_requires_healthy_installed_base(monkeypatch, config):
     monkeypatch.setattr(updater, "check_revision", lambda *args: calls.append("revision"))
     monkeypatch.setattr(updater, "check_schedulers", lambda *args: calls.append("schedulers"))
     monkeypatch.setattr(updater, "verify_runtime", lambda root, sha: calls.append(sha))
-    assert updater.preflight(root, source, updater.RC_COMMIT, allow_rc=True) == release
-    assert calls == ["revision", "schedulers", updater.RC_BASE, "install-check"]
-    release = root / "releases/old"
-    with pytest.raises(updater.UpdateError, match="base"):
-        updater.preflight(root, source, updater.RC_COMMIT, allow_rc=True)
+    assert updater.preflight(root, source, target, allow_rc=True) == release
+    assert calls == ["revision", "schedulers", running, "install-check"]
+    for wrong in (target, updater.RC_BASE, updater.RC_PARENT):
+        release = root / "releases" / wrong
+        with pytest.raises(updater.UpdateError, match="Expected running release"):
+            updater.preflight(root, source, target, allow_rc=True)
     assert calls.count("install-check") == 1
 
 
-def test_rc_rejects_second_commit_even_if_both_only_touch_frontend(rc_repo, monkeypatch):
+def test_rc_rejects_extra_commit_even_if_it_only_touches_frontend(rc_repo, monkeypatch):
     repo, git, _, _ = rc_repo
     (repo / "frontend/src/main.tsx").write_text("ui2")
     updater.run(*git, "commit", "-am", "second")
     commit = updater.run(*git, "rev-parse", "HEAD")
     monkeypatch.setattr(updater, "RC_COMMIT", commit)
     updater.run(*git, "fetch", "--quiet", "origin")
-    with pytest.raises(updater.UpdateError, match="single commit"):
+    with pytest.raises(updater.UpdateError, match="reviewed chain"):
         updater.check_revision(repo, commit, True)
 
 
@@ -584,7 +613,7 @@ def test_rc_apply_uses_normal_sync_workflow_without_guard(workflow, monkeypatch,
     monkeypatch.setattr(updater, "ROOT", root)
     monkeypatch.setattr(updater, "RC_COMMIT", SHA)
     monkeypatch.setattr(updater, "GuardUpdate", lambda *args: pytest.fail("No Guard update"))
-    monkeypatch.setattr(updater, "preflight", lambda *args: calls.append(args) or root / "releases" / updater.RC_BASE)
+    monkeypatch.setattr(updater, "preflight", lambda *args: calls.append(args) or root / "releases" / updater.PREVIOUS_COMMIT)
     assert updater.main(["--allow-rc", "--commit", SHA, "--apply", "--idle-confirmed"]) == 0
     assert calls[0] == (root, root / "repo", SHA, True)
     install = next(call for call in calls if "--no-start" in call)
