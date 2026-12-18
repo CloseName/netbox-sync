@@ -3,6 +3,7 @@ import {CredentialField} from './components/CredentialField';
 import {useEffect,useState,useRef,createContext,useContext,type ReactNode,type FormEvent} from 'react';
 import {useLanguage} from './ui/language';
 import {LanguageControl} from './ui/LanguageControl';
+import {LoginArt} from './ui/LoginArt';
 import {ThemeControl} from './ui/ThemeControl';
 import {Brand} from './ui/Brand';
 export type Principal={principal_id:string;username:string;permissions:string[];role?:string;provider?:string};
@@ -15,9 +16,23 @@ export function SessionControls(){
  const root=useRef<HTMLDivElement>(null),toggle=useRef<HTMLButtonElement>(null);
  useEffect(()=>{const close=(e:PointerEvent)=>{if(!root.current?.contains(e.target as Node))setOpen(false);};document.addEventListener('pointerdown',close);return()=>document.removeEventListener('pointerdown',close);},[]);
  if(!value)return null;
- return <div className="user-menu" ref={root} onKeyDown={e=>{if(e.key==='Escape'){setOpen(false);toggle.current?.focus();}}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false);}}>
- <button ref={toggle} aria-label={lang==='ru'?'Меню пользователя':'User menu'} aria-expanded={open} aria-controls="user-options" onClick={()=>setOpen(!open)}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span className="user-name">{value.principal.username}</span><span aria-hidden="true">⌄</span></button>
- {open&&<div id="user-options" className="user-options"><strong>{value.principal.username}</strong><p>{lang==='ru'?({admin:'Администратор',operator:'Оператор',viewer:'Наблюдатель'}[value.principal.role??'admin']):value.principal.role??'admin'}</p><LanguageControl/><ThemeControl language={lang}/><button onClick={value.logout} disabled={value.busy}>{lang==='ru'?'Выйти':'Sign out'}</button>{value.error&&<p role="alert">{lang==='ru'?'Выход не подтверждён. Повторите запрос.':'Sign out could not be confirmed. Retry.'}</p>}</div>}
+ const role=value.principal.role;
+ const roleLabel=lang==='ru'?({admin:'Администратор',operator:'Оператор',viewer:'Наблюдатель'}[role??'']??role):role;
+ return <div className="session-actions">
+ <ThemeControl language={lang}/>
+ <div className="user-menu" ref={root} onKeyDown={e=>{if(e.key==='Escape'){setOpen(false);toggle.current?.focus();}}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false);}}>
+ <button ref={toggle} aria-label={lang==='ru'?'Меню пользователя':'User menu'} aria-expanded={open} aria-controls="user-options" onClick={()=>setOpen(!open)}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span className="user-name" title={value.principal.username}>{roleLabel||value.principal.username}</span><span aria-hidden="true">⌄</span></button>
+ {open&&<div id="user-options" className="user-options">
+   <strong>{value.principal.username}</strong>
+   {roleLabel&&<p>{roleLabel}</p>}
+   <LanguageControl/>
+ </div>}
+ </div>
+ <button className="sign-out" onClick={value.logout} disabled={value.busy}>
+   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M10 5H4v14h6m-2-7h13m-5-5 5 5-5 5"/></svg>
+   {lang==='ru'?'Выйти':'Sign out'}
+ </button>
+ {value.error&&<p className="logout-error" role="alert">{lang==='ru'?'Выход не подтверждён. Повторите запрос.':'Sign out could not be confirmed. Retry.'}</p>}
  </div>;
 }
 
@@ -73,7 +88,7 @@ export function AuthGate({children}:{children:ReactNode}){
  {confirmed&&<p role="status">{t('Identity confirmed. Review and repeat the action explicitly.','Личность подтверждена. Проверьте данные и повторите действие явно.')}</p>}
  {unavailable&&<div className="auth-warning" role="alert">{t('Authorization is temporarily unavailable. Your draft remains open; server authorization is still required for every operation.','Проверка доступа временно недоступна. Черновик сохранён; каждая операция по-прежнему требует разрешения сервера.')}<button onClick={async()=>{try{const data=await authRequest('auth/me');setPrincipal(data);setUnavailable(false);}catch(e){if(e instanceof Error&&e.message==='AUTH_REQUIRED'){setPrincipal(null);setState('AUTH_REQUIRED');}}}}>{t('Check session','Проверить сессию')}</button></div>}{children}</SessionContext.Provider>;
  const messages:Record<string,string>={AUTH_INVALID:t('Username or password is incorrect.','Неверный логин или пароль'),AUTH_RATE_LIMITED:t('Too many attempts. Wait five minutes.','Слишком много попыток. Подождите пять минут.'),ENROLLMENT_INVALID:t('Invitation is invalid, expired or already used. Contact the host administrator.','Приглашение недействительно, истекло или уже использовано. Обратитесь к администратору сервера.'),AUTH_DENIED:t('Access denied. Contact the administrator.','Недостаточно прав. Обратитесь к администратору.'),LDAP_UNAVAILABLE:t('Directory is unavailable. Local emergency administrator login remains available.','Каталог недоступен. Аварийный локальный вход остаётся доступен.'),LDAP_TLS_FAILED:t('Directory certificate could not be verified. Contact the administrator.','Сертификат каталога не прошёл проверку. Обратитесь к администратору.'),LDAP_BIND_FAILED:t('Directory access is unavailable. Contact the administrator.','Доступ к каталогу недоступен. Обратитесь к администратору.'),AUTH_UNAVAILABLE:t('Authentication service is unavailable. No operation was retried.','Служба входа недоступна. Операции повторно не отправлялись.')};
- return <><header className="app-header"><Brand/><LanguageControl/><ThemeControl language={lang}/></header><main className="auth-panel panel"><h1>{enroll?t('Create administrator','Создать администратора'):t('Sign in','Вход')}</h1>
+ return <div className="sign-in-layout"><header className="app-header"><Brand/><LoginArt/><div className="login-controls"><LanguageControl/><ThemeControl language={lang}/></div></header><main className="auth-panel panel"><strong className="login-product">NetBox Sync</strong><h1>{enroll?t('Create administrator','Создать администратора'):t('Sign in','Вход')}</h1>
  {state==='loading'?<p role="status">{t('Checking session…','Проверка сессии…')}</p>:<>
  {state==='AUTH_REQUIRED'&&<p>{t('Sign in to continue.','Войдите для продолжения.')}</p>}
  {(messages[state]||error)&&<p className="auth-error" role="alert">{messages[error]??messages[state]??messages.AUTH_UNAVAILABLE}</p>}
@@ -85,5 +100,5 @@ export function AuthGate({children}:{children:ReactNode}){
  <button type="submit" className="primary">{busy?t('Waiting for server…','Ожидаем ответа сервера…'):enroll?t('Create administrator','Создать администратора'):t('Sign in','Войти')}</button>
  </fieldset></form>
  {(available||enroll)&&<button disabled={busy} onClick={()=>{setEnroll(!enroll);setError('');}}>{enroll?t('Back to sign in','Вернуться ко входу'):t('I have an administrator invitation','У меня есть приглашение администратора')}</button>}
- </>}</main></>;
+ </>}</main></div>;
 }

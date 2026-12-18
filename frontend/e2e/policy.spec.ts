@@ -22,7 +22,7 @@ test(`explicit destination permission ${lang} ${theme} ${width}`,async({page})=>
   return route.fulfill({status:503,json:{error:{code:'UNAVAILABLE'}}});
  });
  await page.goto('/sources/add');await setLanguage(page,lang);
- await page.locator('form select').selectOption('esxi');
+ await page.getByRole('combobox',{name:/Source type|Тип источника/}).selectOption('esxi');
  await page.locator('form input[pattern]').fill('esxi.public.example');
  async function probe(){await page.locator('input[name=username]').fill('netbox-sync');await page.locator('input[name=secret]').fill('fixture-only-password');await page.locator('form button.primary').click();}
  await probe();
@@ -63,7 +63,7 @@ for(const lang of ['en','ru'])test(`stale identity proof preserves wizard ${lang
   return route.fulfill({status:503,json:{error:{code:'UNAVAILABLE'}}});
  });
  await page.goto('/sources/add');await setLanguage(page,lang);
- await page.locator('form select').selectOption('esxi');
+ await page.getByRole('combobox',{name:/Source type|Тип источника/}).selectOption('esxi');
  await page.locator('form input[pattern]').fill('esxi.public.example');
  await page.locator('input[name=username]').fill('netbox-sync');
  await page.locator('input[name=secret]').fill('fixture-provider-password');

@@ -1,3 +1,4 @@
+import {ProviderIcon} from '../ui/ProviderIcon';
 import {exactTime} from '../ui/format';
 import {readSourceDraft,saveSourceDraft} from '../ui/sourceDraft';
 import {usePrincipal} from '../AuthGate';
@@ -67,6 +68,7 @@ export function AddSourcePage() {
   const [hostConflicts,setHostConflicts]=useState<import('../api/onboarding').HostConflict[]>([]);
   const [removedSource,setRemovedSource]=useState(false),[recoveryGeneration,setRecoveryGeneration]=useState(0),[restored,setRestored]=useState(false);
   const sourceForm=useRef<HTMLFormElement>(null);
+  const canSelectel=usePermission('bootstrap.manage');
   const canRecover=usePermission('source.remove');
   const [notice,setNotice]=useState('');
   const [connectionCode,setConnectionCode]=useState<keyof typeof connectionMessages|null>(null);
@@ -217,12 +219,37 @@ export function AddSourcePage() {
     }
   }
 
+  function chooseProvider(nextType:typeof type){
+    if(busy||nextType===type)return;
+    invalidate();
+    sourceForm.current?.reset();
+    setHasSecret(false);setShowSecret(false);
+    setAccess('existing');setType(nextType);setIdentity({user:'',token:'',edited:false,parsed:false});
+    setDraft(d=>({...d,references:Object.fromEntries(d.references.site?[['site',d.references.site]]:[]),host_types:{}}));
+    setConnection(c=>({...c,port:nextType==='proxmox'?8006:443}));
+  }
   return (
     <main className="add-source-workspace" ref={workspace}>
       <PageHeader
         title={tr("Add source")}
         description={t('Connect the server and choose where to place its objects. Automatic synchronization stays off.','Подключите сервер и выберите размещение его объектов. Автоматическая синхронизация останется выключенной.')}
       />
+      {step===1&&<div className="provider-picker">
+        {(['esxi','proxmox'] as const).map(provider=>{
+          const name=provider==='esxi'?'VMware ESXi':'Proxmox VE';
+          return provider===type?<label key={provider} className="chosen">
+            <ProviderIcon provider={provider}/><span aria-hidden="true">{name}</span>
+            <select aria-label={tr("Source type")} disabled={busy} value={type} onChange={event=>chooseProvider(event.target.value as typeof type)}>
+              <option value="proxmox">Proxmox VE</option>
+              <option value="esxi">VMware ESXi</option>
+            </select>
+          </label>:<button key={provider} type="button" disabled={busy} onClick={()=>chooseProvider(provider)}>
+            <ProviderIcon provider={provider}/>{name}
+          </button>
+        })}
+        {canSelectel&&<Link to="/sources/selectel?connect=1"><ProviderIcon provider="selectel"/>Selectel</Link>}
+        <Link to="/sources/pfsense"><ProviderIcon provider="pfsense"/>pfSense</Link>
+      </div>}
       <nav className="wizard-steps" aria-label={t('Source setup steps','Шаги добавления источника')}>
         {[t('Connection','Подключение'),t('Source settings','Настройки источника'),t('Review and add','Проверка и добавление')].map((label,i)=><button type="button" key={i} aria-current={step===i+1?'step':undefined} disabled={busy||i+1>(token?(review?3:2):1)} onClick={()=>go(i+1)}><span>{i+1}</span>{label}</button>)}
       </nav>
@@ -264,24 +291,9 @@ export function AddSourcePage() {
         <form ref={sourceForm} noValidate onSubmit={test} onChangeCapture={invalidate} className="source-form wizard-form" autoComplete="off">
           <fieldset disabled={busy} aria-busy={busy}>
             <legend>{tr("Connection")}{" "}</legend>
-            <p>{t('Prepare the server address and a dedicated service account.','Подготовьте адрес сервера и отдельную сервисную учётную запись.')}</p>
-            <SourceAccessHelp provider={type} language={language}/>
-            <div className="form-grid">
-              <label>
-                {tr("Source type")}{" "}<select
-                  value={type}
-                  onChange={(event) => {
-                    const nextType = event.target.value as typeof type;
-                    event.currentTarget.form?.reset();setHasSecret(false);setShowSecret(false);
-                    setAccess("existing");setType(nextType);setIdentity({user:'',token:'',edited:false,parsed:false});
-                    setDraft(d=>({...d,references:Object.fromEntries(d.references.site?[['site',d.references.site]]:[]),host_types:{}}));
-                    setConnection(c=>({...c,port:nextType==='proxmox'?8006:443}));
-                  }}
-                >
-                  <option value="proxmox">{tr("Proxmox VE")}{" "}</option>
-                  <option value="esxi">{tr("VMware ESXi")}{" "}</option>
-                </select>
-              </label>
+
+
+            <div className="form-grid endpoint-grid">
               <label>
                 {tr("Hostname or IPv4 address")}{" "}<input
                   required
@@ -295,12 +307,13 @@ export function AddSourcePage() {
                   }
                 />
               </label>
-            </div>
             <label>{t('HTTPS port', 'Порт HTTPS')} *
               <input type="number" min={1} max={65535} step={1} required value={connection.port || ''}
                 onChange={event=>setConnection({...connection,port:Number(event.target.value)})}/>
               <span className="muted">{t('Used for connection checks and synchronization. No automatic port fallback.', 'Используется для проверки и синхронизации. Автоматического перебора портов нет.')}</span>
             </label>
+            </div>
+            <SourceAccessHelp provider={type} language={language}/>
             <label className="checkbox-label">
               <input
                 type="checkbox"
@@ -320,18 +333,19 @@ export function AddSourcePage() {
             <p className="muted">
               {t('Credentials apply only to this source. ', 'Данные доступа относятся только к этому источнику. ')}
             </p>
-            <label>{t('Sign in with','Способ входа')}
-              <select value={access} onChange={e=>{
-                setAccess(e.target.value as typeof access);
+            <div className="account-methods" role="group" aria-label={t('Sign in with','Способ входа')}>
+              {(['local','domain','existing'] as const).map(mode=><button type="button" key={mode} aria-pressed={access===mode}
+               onClick={()=>{
+                if(access===mode)return;
+                invalidate();
+                setAccess(mode);
                 setIdentity({user:'',token:'',edited:false,parsed:false});
                 setHasSecret(false);setShowSecret(false);
-                if(e.target.value!=='existing')setConnection(c=>({...c,verify_ssl:true}));
+                if(mode!=='existing')setConnection(c=>({...c,verify_ssl:true}));
               }}>
-                <option value="existing">{t('Existing collector','Готовая сервисная УЗ')}</option>
-                <option value="local">{t('Local administrator','Локальная УЗ администратора')}</option>
-                <option value="domain">{t('Domain administrator','Доменная УЗ администратора')}</option>
-              </select>
-            </label>
+                {mode==='existing'?t('Existing collector','Уже есть доступ для сбора'):mode==='domain'?'LDAP / AD':t('Local administrator','Локальная')}
+              </button>)}
+            </div>
             {managed ? <div key={access} className="form-grid">
               <p>{t('A one-time administrator login creates a read-only account. Verified TLS required.',
                 'Вход администратора однократный. Создадим УЗ только для чтения. Требуется проверка TLS.')}</p>

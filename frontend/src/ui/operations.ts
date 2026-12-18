@@ -105,7 +105,7 @@ export function sourceQuery(params: URLSearchParams) {
     ),
   };
 }
-export function querySources(rows: SourceRow[], params: URLSearchParams) {
+export function querySources(rows: SourceRow[], params: URLSearchParams, unpaged = false) {
   const query = sourceQuery(params);
   const text = query.q.toLocaleLowerCase().trim();
   const filtered = rows.filter(
@@ -157,7 +157,7 @@ export function querySources(rows: SourceRow[], params: URLSearchParams) {
     Math.max(1, Math.ceil(filtered.length / query.size)),
   );
   return {
-    rows: filtered.slice((page - 1) * query.size, page * query.size),
+    rows: unpaged ? filtered : filtered.slice((page - 1) * query.size, page * query.size),
     total: filtered.length,
     page,
     query,

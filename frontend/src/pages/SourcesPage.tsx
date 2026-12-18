@@ -1,6 +1,7 @@
 import {LifecycleResolution} from '../components/LifecycleResolution';
 import {RunReconciliation} from '../components/RunReconciliation';
 import {TeamEditor} from '../components/SourceTeams';
+import {ProviderIcon} from '../ui/ProviderIcon';
 import {SourceNote} from '../components/SourceNote';
 import {usePermission, usePrincipal} from '../AuthGate';
 import {SourceMappingEditor} from '../components/SourceMappingEditor';
@@ -12,7 +13,7 @@ import { Navigate, Link, NavLink, useLocation, useParams } from "react-router-do
 import { fetchSource, SourceNotFoundError } from "../api/sources";
 import type { Source } from "../api/sources";
 import { fetchSchedule } from "../api/schedule";
-import { fetchDiagnostics } from "../api/diagnostics";
+import {useSnapshot} from "../ui/Workspace";
 import type { DiagnosticRun, Diagnostics } from "../api/diagnostics";
 import { fetchSourceRuns } from "../api/runs";
 import { useResource } from "../ui/useResource";
@@ -84,7 +85,7 @@ export function SourcesPage() {
       [sourceInstance],
     ),
   );
-  const diagnostics = useResource(fetchDiagnostics);
+  const diagnostics = useSnapshot();
   useEffect(()=>{diagnostics.refresh();},[tab]);
   const detail = source.data;
   const [removed, setRemoved] = useState<SourceLifecycle | null>(null);
@@ -114,23 +115,10 @@ export function SourcesPage() {
       <nav aria-label={tr("Breadcrumb")}>
         <ol className="breadcrumbs">
           <li>
-            <Link to={from}>{tr("Back to sources")}{" "}</Link>
+            <Link to={from}><span aria-hidden="true">← </span>{tr("Back to sources")}{" "}</Link>
           </li>
-          <li>
-            {tab === "Overview" ? (
-              <span aria-current="page">{detail?.name ?? sourceInstance}</span>
-            ) : (
-              <Link to={base} state={{ from }}>
-                {detail?.name ?? sourceInstance}
-              </Link>
-            )}
-          </li>
-          {tab !== "Overview" && (
-            <li>
-              <span aria-current="page">{tr(tab)}</span>
-            </li>
-          )}
-        </ol>
+          <li className="sr-only" aria-current="page">{detail?.name??sourceInstance}</li>
+          </ol>
       </nav>
       {source.loading && !detail && (
         <LoadingState label={tr("Loading source configuration…")} />
@@ -152,28 +140,49 @@ export function SourcesPage() {
       {detail && !source.error && (
         <>
           <header className="source-header">
+            <ProviderIcon provider={detail.type}/>
             <PageHeader
               title={detail.name}
               titleAction={canConfigure ? <SourceNameEditor source={detail.source_instance} name={detail.name} onSaved={source.refresh}/> : undefined}
-              description={
-                detail.type === "proxmox" ? tr("Proxmox VE") : tr("VMware ESXi")
-              }
-              actions={
-                tab === "Overview" ? (
-                  <Link
-                    className="button primary"
-                    to={base + "/sync"}
-                    state={{ from }}
-                  >
-                    {tr("Open Sync")}{" "}</Link>
-                ) : undefined
-              }
+              description={[detail.type==="proxmox"?"Proxmox VE":"VMware ESXi",detail.address,detail.site_slug,detail.cluster_name].filter(Boolean).join(" · ")}
             />
-            <p className="muted source-identity">
-              {tr("Site")}{" "}{detail.site_slug} /{" "}
-              {detail.cluster_name}
-            </p>
-            <dl className="source-header-signals">
+            </header>
+          <nav className="source-tabs" aria-label={tr("Source sections")}>
+            {sourceTabs.filter(item=>item!=="Configuration"||canConfigure).map((item) => (
+              <NavLink
+                key={item}
+                end
+                to={
+                  base + (item === "Overview" ? "" : "/" + item.toLowerCase())
+                }
+                state={{ from }}
+              >
+                {language==="ru" && item==="Sync"?"Синхронизация":language==="ru"&&item==="Configuration"?"Настройки":tr(item === "Sync" ? "Changes" : item === "Configuration" ? "Connection" : item)}
+              </NavLink>
+            ))}
+          </nav>
+          {schedule.error && tab !== "Schedule" && (
+            <Alert>
+              {tr("Schedule unavailable.")}{" "}{" "}
+              <Link to={base + "/schedule"} state={{ from }}>
+                {tr("Open schedule to retry")}{" "}</Link>
+            </Alert>
+          )}
+          {diagnostics.error && (
+            <Alert retry={diagnostics.refresh}>
+              {tr("Diagnostics unavailable.")}{" "}{diagnostics.data && (
+                <>
+                  {" "}
+                  {tr("Could not refresh. Showing data from")}{" "}{" "}
+                  <Timestamp value={diagnostics.data.generated_at} />.
+                </>
+              )}
+            </Alert>
+          )}
+          {tab === "Overview" && (
+            <>
+              <h2 className="sr-only">{tr("Source overview")}</h2>
+             <dl className="source-header-signals">
               <div>
                 <dt>{tr("Source")}{" "}</dt>
                 <dd>
@@ -248,43 +257,16 @@ export function SourcesPage() {
                   )}
                 </dd>
               </div>
-            </dl>
-          </header>
-          <nav className="source-tabs" aria-label={tr("Source sections")}>
-            {sourceTabs.filter(item=>item!=="Configuration"||canConfigure).map((item) => (
-              <NavLink
-                key={item}
-                end
-                to={
-                  base + (item === "Overview" ? "" : "/" + item.toLowerCase())
-                }
-                state={{ from }}
-              >
-                {tr(item === "Sync" ? "Changes" : item === "Configuration" ? "Connection" : item)}
-              </NavLink>
-            ))}
-          </nav>
-          {schedule.error && tab !== "Schedule" && (
-            <Alert>
-              {tr("Schedule unavailable.")}{" "}{" "}
-              <Link to={base + "/schedule"} state={{ from }}>
-                {tr("Open schedule to retry")}{" "}</Link>
-            </Alert>
+            <div className="run-shortcut"><dt className="sr-only">{tr('Runs')}</dt><dd><Link to={base+'#runs'} state={{from}}>{language==='ru'?'История запусков':'Run history'} →</Link></dd></div></dl>
+
+            </>
           )}
-          {diagnostics.error && (
-            <Alert retry={diagnostics.refresh}>
-              {tr("Diagnostics unavailable.")}{" "}{diagnostics.data && (
-                <>
-                  {" "}
-                  {tr("Could not refresh. Showing data from")}{" "}{" "}
-                  <Timestamp value={diagnostics.data.generated_at} />.
-                </>
-              )}
-            </Alert>
-          )}
+          <div hidden={tab !== "Sync" && tab !== "Overview"}>
+            <SourceSync overview={tab==="Overview"} onPlanBlocked={setBlockedPlan} onRunChange={diagnostics.refresh} detail={detail} active={tab === "Sync"} latestRunFinishedAt={evidence?.latest_run?.finished_at ?? undefined} />
+          </div>
+
           {tab === "Overview" && (
             <>
-              <h2>{tr("Source overview")}{" "}</h2>
               <SourceNote key={detail.source_instance} source={detail.source_instance} />
               <div className="source-panels">
                 <section className="source-panel"><h3>{language==='ru'?'Сервер':'Server'}</h3><p>{detail.address}</p><details><summary>{tr("Technical details")}</summary><code>{detail.source_instance}</code></details></section>
@@ -335,9 +317,6 @@ export function SourcesPage() {
             </>
           )}
           {/* Keep local operations and edits mounted across tabs; the route wrapper remounts by source identity. */}
-          <div hidden={tab !== "Sync"}>
-            <SourceSync onPlanBlocked={setBlockedPlan} onRunChange={diagnostics.refresh} detail={detail} active={tab === "Sync"} latestRunFinishedAt={evidence?.latest_run?.finished_at ?? undefined} />
-          </div>
           <div hidden={tab !== "Schedule"}>
             <SourceSchedule
               instance={sourceInstance}

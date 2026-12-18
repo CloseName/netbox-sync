@@ -1,3 +1,6 @@
+import {BySource,RunTabs} from '../ui/BySource';
+import {PageClock,useSnapshot} from '../ui/Workspace';
+import {useLanguage} from '../ui/language';
 import {SourceNames,SourceName,useSourceNames} from '../ui/SourceNames';
 import {tr} from "../ui/i18n";
 import { useCallback, useState,useEffect } from "react";
@@ -29,7 +32,13 @@ import {
 
 export function RunsPage() {
   const { runId } = useParams();
-  return <SourceNames>{runId ? <RunDetail id={runId} /> : <RunHistory />}</SourceNames>;
+  const [params]=useSearchParams(),[lang]=useLanguage();
+  if(runId)return <SourceNames><RunDetail id={runId}/></SourceNames>;
+  const journal=params.get("view")==="journal"||["source_instance","source_type","status","trigger","cursor"].some(k=>params.has(k));
+  return <main className="operations-workspace runs-workspace">
+   <header className="page-heading"><h1>{lang==='ru'?'Запуски':'Runs'}</h1><PageClock/></header>
+   {journal?<><RunTabs journal/><SourceNames><RunHistory/></SourceNames></>:<BySource/>}
+  </main>;
 }
 function RunHistory() {
   const sources=useSourceNames();
@@ -56,18 +65,15 @@ function RunHistory() {
     next.delete("cursor");
     if (value) next.set(key, value);
     else next.delete(key);
+    next.set("view","journal");
     setParams(next);
   };
   const clear = () => {
     setDraft({ origin: "", value: "" });
-    setParams({});
+    setParams({view:"journal"});
   };
   return (
-    <main className="operations-workspace">
-      <PageHeader
-        title={tr("Run history")}
-        description={tr("Recorded manual and scheduled synchronization outcomes.")}
-      />
+    <>
       <datalist id="run-source-names">{sources.map(s=><option key={s.source_instance} value={s.name+" · "+s.address+" · "+s.source_instance}>{s.address}</option>)}</datalist>
       <form
         className="run-filters"
@@ -128,7 +134,7 @@ function RunHistory() {
         query={query.toString()}
         clear={clear}
       />
-    </main>
+    </>
   );
 }
 function RunResults({ query, clear }: { query: string; clear: () => void }) {
@@ -139,7 +145,7 @@ function RunResults({ query, clear }: { query: string; clear: () => void }) {
       [query],
     ),
   );
-  const diagnostics = useResource(fetchDiagnostics);
+  const diagnostics = useSnapshot();
   const filters = new URLSearchParams(query),
     cursor = filters.get("cursor");
   const filtered = ["source_instance", "source_type", "status", "trigger"].some(
@@ -148,8 +154,8 @@ function RunResults({ query, clear }: { query: string; clear: () => void }) {
   return (
     <>
       <div className="evidence-toolbar">
-        <p className="muted">
-          {tr(planExplanation)} {tr("Newest first; up to 50 runs per request.")}{" "}</p>
+        <details><summary>{tr('Details')}</summary><p className="muted">
+          {tr(planExplanation)} {tr("Newest first; up to 50 runs per request.")}{" "}</p></details>
         <button
           disabled={runs.loading || diagnostics.loading}
           onClick={() => {
@@ -271,7 +277,7 @@ function RunTable({
                 }
                 key={s}
               >
-                {s}
+                {tr(s)}
               </th>
             ))}
           </tr>

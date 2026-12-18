@@ -1,3 +1,4 @@
+import {useLanguage} from '../ui/language';
 import {sourceLifecycle} from '../api/lifecycle';
 import {runStatus} from '../ui/status';
 import {fetchSourceRuns,fetchRun,type SyncRun} from '../api/runs';
@@ -28,16 +29,19 @@ type Phase = "idle" | "planning" | "validating" | "applying";
 export function SourceSync({
   detail,
   active = true,
+  overview = false,
   latestRunFinishedAt,
   onRunChange,
   onPlanBlocked,
 }: {
   detail: Source;
   active?: boolean;
+  overview?: boolean;
   latestRunFinishedAt?: string;
   onRunChange?:()=>void;
   onPlanBlocked?:(blocked:boolean)=>void;
 }) {
+  const [language]=useLanguage();
   const canPlan = usePermission('source.plan'), canApply = usePermission('source.apply');
   const [phase, setPhase] = useState<Phase>("idle"),
     [started, setStarted] = useState(0);
@@ -238,43 +242,17 @@ export function SourceSync({
     }
   };
   const applying = phase === "validating" || phase === "applying";
-  return (
-    <section className="sync-workspace" aria-labelledby="sync-title">
-      <h2 id="sync-title">{tr("Sync")}{" "}</h2>
-      <p>{tr("Build plan → Review → Sync to NetBox → Result")}{" "}</p>
-      <p className="muted">
-        {detail.name} {tr("→ Site")}{" "}{detail.site_slug} / {detail.cluster_name}
-      </p>
-      {operationError && <p role="alert">{tr(operationError)} <button onClick={() => setRefreshOperations(value=>value+1)}>{tr("Reload operations")}{" "}</button></p>}
-      {!loaded && !operationError && <p role="status">{tr("Loading operation state...")}{" "}</p>}
-      {planOperation && <p className="muted">{tr("Started")}{" "}<Timestamp occurred value={planOperation.started_at} />{planOperation.status === 'READY' && <> {tr("Built")}{" "}<Timestamp value={planOperation.finished_at} /></>}</p>}
-      {uncertain&&<div role="alert" className="source-error"><h3>{tr('Outcome unknown')}</h3><p>{tr('A previous synchronization needs reconciliation. An administrator must check its effects in NetBox before continuing. Do not repeat apply or remove this source.')}</p><p>{tr('Read-only discovery remains available for investigation. It does not resolve the unknown outcome or authorize synchronization.')}</p><Link to={sourcePath(selected)+'#runs'}>{tr('Review run history')}</Link></div>}
-      {!safetyLoaded&&<p role="status">{tr('Checking source lifecycle...')}</p>}
-      <div className="page-actions">
-        <button
-          className="primary"
-          disabled={uncertain || !safetyLoaded || !canPlan || !loaded || phase !== "idle" || confirmOpen || !detail.enabled}
-          onClick={buildPlan}
-        >
-          {plan ? tr("Rebuild plan") : tr("Build plan")}
-        </button>
-        <button
+  const discoverButton=(<button
           disabled={
             !safetyLoaded || !canPlan || !loaded || applying || discovering || confirmOpen || !detail.enabled
           }
           onClick={discover}
         >
-          {tr("Run discovery")}{" "}</button>
-      </div>
-      <details
-        className="source-panel discovery-tool"
-        open={discoveryOpen}
-        onToggle={(e) => setDiscoveryOpen(e.currentTarget.open)}
-      >
-        <summary>{tr("Discovery · optional read-only inspection")}{" "}</summary>
-        <p>
-          {tr("Inspect discovered objects and how they match NetBox. No NetBox changes are made.")}{" "}</p>
-        {discovering && <OperationFeedback operation={tr('Run discovery')} phase={operationError?'uncertain':operations.some(row=>row.operation_kind==='DISCOVERY'&&row.status==='RUNNING')?'running':'sending'} started={discoveryStarted}/>}
+          {tr("Run discovery")}{" "}</button>);
+  const operationStatus=<>      {operationError && <p role="alert">{tr(operationError)} <button onClick={() => setRefreshOperations(value=>value+1)}>{tr("Reload operations")}{" "}</button></p>}
+      {!loaded && !operationError && <p role="status">{tr("Loading operation state...")}{" "}</p>}
+</>;
+  const inventory=<>        {discovering && <OperationFeedback operation={tr('Run discovery')} phase={operationError?'uncertain':operations.some(row=>row.operation_kind==='DISCOVERY'&&row.status==='RUNNING')?'running':'sending'} started={discoveryStarted}/>}
         {expiredDiscovery&&<p className="sync-attention" role="status">{tr('The discovery result has expired. Run history is unchanged.')} {expiredDiscovery.finished_at&&<Timestamp value={expiredDiscovery.finished_at}/>}<br/>{canPlan?tr('Run discovery to refresh this result.'):tr('An Operator or Admin can refresh this result.')}</p>}
         {discoveryError && (
           <p role={historicalDiscovery?"status":"alert"} className={historicalDiscovery?"sync-attention":"source-error"}>
@@ -294,7 +272,42 @@ export function SourceSync({
           <p>
             {tr("Run discovery to inspect matching and classification evidence independently of planning.")}{" "}</p>
         )}
+</>;
+  const controls=<>
+      <div className="page-actions">
+        <button
+          className="primary"
+          disabled={uncertain || !safetyLoaded || !canPlan || !loaded || phase !== "idle" || confirmOpen || !detail.enabled}
+          onClick={buildPlan}
+        >
+          {plan ? tr("Rebuild plan") : tr("Build plan")}
+        </button>
+        {discoverButton}
+      </div>
+      <details
+        className="source-panel discovery-tool"
+        open={discoveryOpen}
+        onToggle={(e) => setDiscoveryOpen(e.currentTarget.open)}
+      >
+        <summary>{tr("Discovery · optional read-only inspection")}{" "}</summary>
+        <p>
+          {tr("Inspect discovered objects and how they match NetBox. No NetBox changes are made.")}{" "}</p>
+        {inventory}
       </details>
+  </>;
+  if(overview) return <section className="inventory-overview source-panel">
+    <div className="page-heading"><h2>{language==='ru'?'Инвентарь':'Inventory'}</h2>{discoverButton}</div>
+    {operationStatus}
+    {inventory}
+  </section>;
+  return (
+    <section className="sync-workspace" aria-labelledby="sync-title">
+      <h2 id="sync-title">{language==='ru'?'План изменений':tr("Sync")}</h2>
+      {operationStatus}
+      {planOperation && <p className="muted">{tr("Started")}{" "}<Timestamp occurred value={planOperation.started_at} />{planOperation.status === 'READY' && <> {tr("Built")}{" "}<Timestamp value={planOperation.finished_at} /></>}</p>}
+      {uncertain&&<div role="alert" className="source-error"><h3>{tr('Outcome unknown')}</h3><p>{tr('A previous synchronization needs reconciliation. An administrator must check its effects in NetBox before continuing. Do not repeat apply or remove this source.')}</p><p>{tr('Read-only discovery remains available for investigation. It does not resolve the unknown outcome or authorize synchronization.')}</p><Link to={sourcePath(selected)+'#runs'}>{tr('Review run history')}</Link></div>}
+      {!safetyLoaded&&<p role="status">{tr('Checking source lifecycle...')}</p>}
+      {(!plan||discoveryOpen||discovering)&&controls}
       {!detail.enabled && (
         <p className="sync-attention">
           {tr("Source disabled. Planning, discovery and manual sync are unavailable for this source.")}{" "}</p>
@@ -371,7 +384,7 @@ export function SourceSync({
         </div>
       )}
       {!uncertain && safetyLoaded && usable && plan?.value.apply_allowed && !consumed && historyLoaded && phase === "idle" && (
-        <p role="status">{tr("Plan ready for review.")}{" "}</p>
+        <p className="sr-only" role="status">{tr("Plan ready for review.")}{" "}</p>
       )}
       {plan && (
         <PlanReview
@@ -400,6 +413,7 @@ export function SourceSync({
             {tr("Missing objects are retained in NetBox. No deletes. Only the reviewed plan is submitted.")}{" "}</p>
         </div>
       )}
+      {plan&&!discoveryOpen&&!discovering&&controls}
       <dialog
         ref={dialog}
         className="sync-dialog"

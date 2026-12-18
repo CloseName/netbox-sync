@@ -3,7 +3,7 @@ import {SessionControls,usePermission} from './AuthGate';
 import {OperationFeedback} from "./ui/OperationFeedback";
 import {useLanguage} from "./ui/language";
 import {Brand} from "./ui/Brand";
-import {useCallback,useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react';
+import {createContext,useContext,useCallback,useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react';
 import {useLocation,useNavigate} from 'react-router-dom';
 
 import {PreparationPlan,type PreparationField as Field} from './PreparationPlan';
@@ -22,6 +22,8 @@ Object.assign(reasons,{
  RETIREMENT_AUDIT_PERMISSION_REQUIRED:['Grant the NetBox service account the source-scoped Guard audit permission.','Выдайте служебной учётной записи NetBox право сверки Guard в области разрешённых источников.'],
  RETIREMENT_GUARD_CHANGED:['The configured Guard identity or required capability is unavailable. Check the pinned installation and version.','Настроенная идентичность или необходимая возможность Guard недоступна. Проверьте привязку и версию установки.']
 });
+const Connection = createContext<ReactNode>(null);
+export function NetBoxConnection(){return useContext(Connection);}
 export function BootstrapGate({children}:{children:ReactNode}){
  const manage=usePermission('bootstrap.manage');
  if(!manage)return <>{children}</>;
@@ -49,7 +51,7 @@ function AdministratorBootstrap({children}:{children:ReactNode}){
  const configure=(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();const form=event.currentTarget,data=new FormData(form);const body={revision:state!.revision,url:String(data.get('url')),read_token:String(data.get('read_token')),apply_token:String(data.get('apply_token')),replace_credentials:state!.read_token_present};form.reset();void submit('configuration',body);};
  const prepare=(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();const form=event.currentTarget,data=new FormData(form);const body={revision:state!.revision,digest:state!.preparation!.digest,confirm:data.get('confirm')==='on',setup_token:String(data.get('setup_token'))};form.reset();void submit('prerequisites-apply',body);};
  if(!state)return <main className="setup-workspace"><div className="setup-toolbar"><Brand/><SessionControls/></div><h1>{t('NetBox connection state','Состояние подключения NetBox')}</h1><p role={error?'alert':'status'}>{error?t('Connection state is unavailable. Initial setup has not been inferred.','Состояние подключения недоступно. Необходимость первоначальной настройки не подтверждена.'):t('Loading connection state…','Загружаем состояние подключения…')}</p>{error&&<button onClick={reload}>{t('Reload connection state','Обновить состояние подключения')}</button>}</main>;
- if(state?.completed&&location.pathname!=='/settings/netbox'&&location.pathname!=='/setup')return <>{children}</>;
+
  const titles=[t('Connection','Подключение'),t('Access check','Проверка доступа'),t('Prepare NetBox','Подготовка NetBox'),t('Review and finish','Итоги и завершение')];
  const running=busy||state?.status==='VALIDATING'||state?.preparation?.status==='RUNNING';
  const plan=state?.preparation,fields=plan?.fields??[],missing=fields.filter(f=>f.status==='missing');
@@ -57,8 +59,8 @@ function AdministratorBootstrap({children}:{children:ReactNode}){
  const canCreate=plan?.status==='PLANNED'&&missing.length>0&&!fields.some(f=>f.status==='conflict'||f.status==='provisioning')&&!plan.uncertain;
  const statusLabel=(status:string)=>({ready:t('Ready','Готово'),missing:t('Will be created','Будет создано'),conflict:t('Conflict — review in NetBox','Конфликт — проверьте в NetBox'),provisioning:t('NetBox is provisioning','NetBox подготавливает поле'),passed:t('Passed','Проверено'),failed:t('Needs attention','Требует внимания'),not_run:t('Not checked','Не проверено'),preliminary:t('Preliminary check only','Только предварительная проверка'),pending:t('Preparation needed','Нужна подготовка')}[status]??t('Not confirmed','Не подтверждено'));
 
- return <main className="setup-workspace" lang={language}>
-  <div className="setup-toolbar"><Brand/><SessionControls/></div>
+ const setup=<div className="setup-workspace" lang={language}>
+  {!state.completed&&<div className="setup-toolbar"><Brand/><SessionControls/></div>}
   <header className="setup-intro"><h1>{state?.completed?t('NetBox connection','Подключение NetBox'):t('Welcome to NetBox Sync','Добро пожаловать в NetBox Sync')}</h1><p>{state?.completed?t('Maintain the saved connection and verify access.','Обслуживание сохранённого подключения и проверка доступа.'):t('Connect NetBox, prepare its service fields, then add your sources.','Подключите NetBox, подготовьте служебные поля, затем добавьте источники.')}</p></header>
   {state?.completed?<nav><button onClick={()=>navigate('/settings')}>{t('Settings','Настройки')}</button><button disabled={running} onClick={()=>setStep(1)}>{t('Connection','Подключение')}</button><button disabled={running} onClick={()=>setStep(2)}>{t('Access check','Проверка доступа')}</button></nav>:<nav aria-label={t('Setup progress','Ход настройки')}><ol className="setup-progress">{titles.map((title,i)=><li key={i} aria-current={step===i+1?'step':undefined}><button disabled={running||i+1>step} onClick={()=>setStep(i+1)}><span>{i+1}</span>{title}</button></li>)}</ol></nav>}
   {error&&<div role="alert" className="setup-notice">{error==='finish'?t('Finish was not confirmed. Repeat the access check; saved connection details are retained.','Завершение не подтверждено. Повторите проверку доступа; подключение сохранено.'):t('Request outcome is unconfirmed. Reload server state before retrying; writes are not repeated automatically.','Результат запроса не подтверждён. Обновите состояние перед повтором; записи автоматически не повторяются.')}</div>}
@@ -96,5 +98,32 @@ function AdministratorBootstrap({children}:{children:ReactNode}){
    {step===4&&<><p>{t('Sources are added separately. Automatic synchronization starts disabled.','Источники добавляются отдельно. Автоматическая синхронизация изначально выключена.')}</p>{fresh(state)?<><p>✓ {t('Access and service fields validated. Finish requires a recent check.','Доступ и служебные поля проверены. Для завершения нужна актуальная проверка.')}</p><button className="primary" disabled={running} onClick={()=>submit('finish',{revision:state.revision})}>{t('Finish setup','Завершить настройку')}</button></>:state.status==='READY'?<button className="primary" onClick={()=>navigate('/')}>{t('Open Overview','Открыть обзор')}</button>:<button className="primary" disabled={running} onClick={()=>submit('validate',{revision:state.revision})}>{t('Check access again','Повторить проверку доступа')}</button>}</>}
   </section>}
   <footer className="setup-footer"><button disabled={running||step===1} onClick={()=>setStep(step-1)}>{t('Back','Назад')}</button><button onClick={reload}>{t('Reload setup state','Обновить состояние настройки')}</button></footer>
- </main>;
+ </div>;
+ if(!state.completed)return <main>{setup}</main>;
+ const check=(name:string)=>{
+  const status=state.access_checks?.find(c=>c.name===name)?.status;
+  return status==='passed'?t('Passed','Проверено'):status==='failed'?t('Failed','Ошибка'):t('Not checked','Нет проверки');
+ };
+ const summary=<section className="connection-card panel">
+  <h2>{t('NetBox connection','Подключение NetBox')}</h2>
+  {error&&<p role="alert">{t('Could not reload connection status.','Не удалось обновить состояние подключения.')}</p>}
+  {state.safe_code&&<p role="alert">{(reasons[state.safe_code]??['Check connection settings','Проверь настройки подключения'])[language==='ru'?1:0]}</p>}
+  <dl>{[
+    [t('Address','Адрес'),state.url],
+    [t('Settings revision','Версия настроек'),String(state.revision)],
+    [t('TLS check','Проверка TLS'),check('tls')],
+    [t('Read and apply','Чтение и применение'),state.read_token_present&&state.apply_token_present?t('Configured','Настроены'):t('Incomplete','Нужна настройка')],
+    ['NetBox Guard',check('guard')],
+    [t('Service fields','Служебные поля'),check('prerequisites')],
+  ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  <div className="page-actions">
+   <button disabled={running} onClick={()=>{setStep(1);navigate('/settings/netbox')}}>{t('Edit access','Изменить доступ')}</button>
+   <button className="primary" disabled={running} onClick={()=>{setStep(2);navigate('/settings/netbox')}}>{t('Check connection','Проверить подключение')}</button>
+  </div>
+  <details><summary>{t('Initial setup','Первый запуск')}</summary>
+   <p>{t('The saved connection is used for all sources.','Сохранённое подключение используется для всех источников.')}</p>
+   <button disabled={running} onClick={()=>{setStep(3);navigate('/settings/netbox')}}>{titles[2]}</button>
+  </details>
+ </section>;
+ return <Connection.Provider value={location.pathname==='/settings/netbox'?setup:summary}>{children}</Connection.Provider>;
 }

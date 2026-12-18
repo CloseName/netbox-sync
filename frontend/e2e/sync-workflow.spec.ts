@@ -260,15 +260,15 @@ test("mixed operation counts, default filters and exact two-way diff", async ({
     .getByRole("combobox", { name: "Action", exact: true })
     .selectOption("NO_CHANGE");
   await expect(
-    page.getByText("105 rows in this view · showing first 50"),
+    page.getByText("1–50 of 105"),
   ).toBeVisible();
   await page.screenshot({
     path: "test-results/ui3-unchanged.png",
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Show 50 more rows" }).click();
+  await page.getByRole("button", { name: "Next",exact:true }).click();
   await expect(
-    page.getByText("105 rows in this view · showing first 100"),
+    page.getByText("51–100 of 105"),
   ).toBeVisible();
 });
 test("blocked defaults to Attention and never opens confirmation", async ({

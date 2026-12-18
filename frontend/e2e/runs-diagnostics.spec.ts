@@ -79,7 +79,7 @@ for (const [status, label] of Object.entries(labels))
     await mock(page, {
       rows: [{ ...run(status), duration_ms: null, finished_at: null }],
     });
-    await page.goto("/runs");
+    await page.goto("/runs?view=journal");
     const table = page.getByRole("region", { name: "Run history table" });
     await expect(table).toContainText(label);
     await expect(table).toContainText("Not recorded");
@@ -111,7 +111,7 @@ test("cursor traverses 51 rows with server filters and preserves investigation U
     run_id: id(i + 1),
   }));
   const fixture = await mock(page, { rows });
-  await page.goto("/runs");
+  await page.goto("/runs?view=journal");
   await expect(page.locator(".run-table tbody tr")).toHaveCount(50);
   await page.getByRole("combobox", { name: "Source", exact: true }).fill("source-1");
   await page
@@ -169,7 +169,7 @@ test("stale evidence is exact, contextual and has no retry sync", async ({
     data: d,
     rows: [run("RUNNING"), { ...run("RUNNING"), run_id: id(2) }],
   });
-  await page.goto("/runs");
+  await page.goto("/runs?view=journal");
   await expect(page.locator(".run-table tbody tr").first()).toContainText(
     "Completion unconfirmed",
   );
@@ -201,7 +201,7 @@ test("empty, filtered empty, list failure, detail failure and retry are distinct
   page,
 }) => {
   await mock(page, { rows: [] });
-  await page.goto("/runs");
+  await page.goto("/runs?view=journal");
   await expect(page.getByText("No runs have been recorded yet.")).toBeVisible();
   await page.goto("/runs?status=FAILED");
   await expect(page.getByText("No runs match these filters.")).toBeVisible();
@@ -209,7 +209,7 @@ test("empty, filtered empty, list failure, detail failure and retry are distinct
     .getByRole("button", { name: "Clear filters", exact: true })
     .last()
     .click();
-  await expect(page).toHaveURL(/\/runs$/);
+  await expect(page).toHaveURL(/\/runs\?view=journal$/);
   await page.unroute("**/api/v1/**");
   await mock(page, { runsFail: true, detailFail: true });
   await page.reload();
@@ -231,7 +231,7 @@ test("query changes never display prior filter results while loading or after fa
   page,
 }) => {
   await mock(page);
-  await page.goto("/runs");
+  await page.goto("/runs?view=journal");
   await expect(page.locator(".run-table tbody tr")).toHaveCount(1);
   await page.route("**/api/v1/runs?**", (route) =>
     route.fulfill({ status: 503, json: {} }),
@@ -409,7 +409,7 @@ for (const width of [1440, 1280, 1024, 768])
     }));
     await mock(page, { data: d, rows });
     for (const [route, name] of [
-      ["/runs", "runs"],
+      ["/runs?view=journal", "runs"],
       ["/runs/" + runId, "detail"],
       ["/diagnostics", "diagnostics"],
     ]) {
@@ -474,7 +474,7 @@ for (const width of [1440, 1280, 1024, 768])
       },
     ];
     const scenarios = [
-      { name: "one-run", path: "/runs", options: {}, ready: ".run-table" },
+      { name: "one-run", path: "/runs?view=journal", options: {}, ready: ".run-table" },
       {
         name: "filtered",
         path: "/runs?source_instance=source-1&status=RUNNING",
@@ -483,13 +483,13 @@ for (const width of [1440, 1280, 1024, 768])
       },
       {
         name: "empty",
-        path: "/runs",
+        path: "/runs?view=journal",
         options: { rows: [] },
         ready: ".empty-state",
       },
       {
         name: "error",
-        path: "/runs",
+        path: "/runs?view=journal",
         options: { runsFail: true },
         ready: "[role=alert]",
       },
@@ -558,7 +558,7 @@ test("runs refresh failure retains rows and source filters track browser history
   await expect(page.getByRole("combobox", { name: "Source", exact: true })).toHaveValue(
     "",
   );
-  await expect(page).toHaveURL(/\/runs$/);
+  await expect(page).toHaveURL(/\/runs\?view=journal$/);
   await page.goBack();
   await expect(page).toHaveURL(/source_instance=source-1/);
   await expect(page.getByRole("combobox", { name: "Source", exact: true })).toHaveValue(
@@ -596,7 +596,7 @@ test("exact full last page can lead to empty older response without invented tot
       run_id: id(i + 1),
     })),
   });
-  await page.goto("/runs");
+  await page.goto("/runs?view=journal");
   await expect(page.locator(".run-table tbody tr")).toHaveCount(50);
   await page.getByRole("button", { name: "Older runs" }).click();
   await expect(page.getByText("No older runs were returned.")).toBeVisible();
@@ -611,7 +611,7 @@ test("unavailable diagnostic history cannot derive stale on a recorded run", asy
   d.stale_runs = [staleWarning];
   d.warnings = [staleWarning];
   await mock(page, { data: d, rows: [run("RUNNING")] });
-  await page.goto("/runs");
+  await page.goto("/runs?view=journal");
   await expect(page.locator(".run-table")).toContainText("Recorded as running");
   await expect(page.locator(".run-table")).not.toContainText(
     "Completion unconfirmed",

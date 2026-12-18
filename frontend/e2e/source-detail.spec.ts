@@ -106,7 +106,11 @@ for (const [suffix, title] of [
       await expect(
         page.getByRole("heading", { name: title, exact: true }),
       ).toBeVisible();
-      await expect(page.locator(".source-header-signals")).not.toContainText("Last successful sync");
+      if (suffix==="sync"||suffix==="configuration"||suffix==="schedule") {
+        await expect(page.locator(".source-header-signals")).toHaveCount(0);
+      } else {
+        await expect(page.locator(".source-header-signals")).not.toContainText("Last successful sync");
+      }
       await page.screenshot({
         path: "test-results/ui2-" + (suffix || "overview") + ".png",
         fullPage: true,

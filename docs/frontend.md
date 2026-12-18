@@ -1,28 +1,34 @@
 # Frontend
 
-The React application uses React Router in declarative BrowserRouter mode.
-Routes: Overview `/`, Sources `/sources`, registration `/sources/add`,
+Green UI v1.0 RC2 uses React Router with browser history.
+Routes: Problems `/`, Sources `/sources`, registration `/sources/add`,
 source sections `/sources/:sourceInstance/*`, Runs `/runs`, run `/runs/:runId`,
 Diagnostics `/diagnostics`, and system health `/system`. Provider pages include
 `/sources/pfsense` and experimental `/sources/selectel`. Settings is `/settings`,
 with `section=teams`, `section=destinations`, and authentication sections;
 `/policy` redirects to destination settings. Directory users is `/users`.
 Routes and controls are permission-gated in `src/App.tsx` and `src/AuthGate.tsx`.
-Sources navigation expands provider links; the selected provider link carries
-`aria-current`, rather than a top-level Sources link.
+The main navigation opens Problems, Sources, Runs, Users and Settings according
+to server permissions. Platform scope is selected in Sources. The profile shows
+the assigned role and username. The header includes theme, language and sign-out.
+The application has no demo identity selector or example-data switch. Login,
+enrollment, first setup and account changes use the existing server session. Test this build with the backend from the same revision. Check the
+installed revision before planning a separate upgrade of an older test instance.
 
 FastAPI serves the same built index only for the explicit frontend paths.
 Unknown API routes, missing assets and unknown frontend paths do not fall back
 to HTML. Vite provides the local development fallback. No API DTO or privilege
 changes were made.
 
-Overview independently reads sources, diagnostics, and the latest 50 runs.
-It shows five recent runs, up to five source attention items, a notice for earlier
-unfinished runs, and five next-expected schedules. Recorded running operations
-cover only the returned recent records. These sections are not global totals.
-The current overview does not display the old registered/healthy summary counters.
-Provider connectivity, persisted snapshots, changes-waiting and applied-in-24h
-metrics are not inferred. Expected schedule timestamps are not guaranteed starts.
+Problems reads sources and diagnostics independently.
+The scrollable queue shows every source with an attention item in priority
+order. It can filter by severity and search by source or latest run ID. Selecting
+an item shows its evidence and links to the existing investigation flows.
+Detailed component checks and stale-run evidence remain at /diagnostics.
+Runs opens a schedule and last-result table by source. The Journal tab
+(/runs?view=journal) contains the cursor-based history. Existing filtered history
+links still open the journal. Scheduled writes remain in provider-specific controls.
+Counts represent available records only. Expected schedule timestamps are not guaranteed starts.
 
 Sources joins the full configuration list to diagnostics by exact source_instance.
 Diagnostic projections are used only when registry and history checks are healthy.
@@ -34,10 +40,14 @@ stale, delayed, failed/blocked/locked outcome, other reported warnings.
 Sources search, provider/health/schedule/attention/site filters, sort/direction,
 page and 25/50/100 page size live in URL query parameters. Filtering and pagination
 apply to the complete returned source list, not to a partial run selection.
-The visible filter bar currently exposes search and sync status; provider links
-set provider scope. Other supported URL parameters can still restrict results
+The visible filter bar exposes search, sync status and provider scope. The combined registry pages hypervisors, pfSense VMs and permitted, non-deleted
+Selectel accounts together. Bulk selection only addresses hypervisor rows. pfSense and experimental Selectel retain their
+separate views and existing access checks. Other supported URL parameters can still restrict results
 even though they no longer have individual filter controls.
 Source links preserve the originating query in browser history state.
+The registry fits the available viewport below the toolbar, with a sticky header
+and local scrolling. On return, tab-local session storage restores the window
+and table offsets and focus to the originating link when it is still present.
 Client-side operation is verified with 105 unit-test rows and 125 browser-fixture
 rows. At several hundred sources, measure payload, join/render time and diagnostics
 query latency before increasing scale. Server-side filtering/pagination and explicit
@@ -72,6 +82,26 @@ native controls, labeled filters, sortable table headers, controlled table overf
 and reduced-motion rules. Browser checks cover navigation, direct refresh, basic
 keyboard access and overflow; they are not a WCAG conformance certification.
 
+## RC2 verification scope
+
+Compare the local authenticated build against Green v0.9.3 using the same
+viewport, language and theme. Verify the default Problems route, responsive
+navigation, source selection, restored scroll position, and the two Runs views.
+Mixed registry links open a focused Selectel account or pfSense VM. The
+provider lists remain available for setup and administration. Collection,
+credentials and schedules continue to use each provider's own API.
+A saved discovery can be read from Overview without starting a collection.
+Inventory and plan use independent filters and pagination. A plan row previews
+a changed managed field when available. Expand it to check the remaining fields and evidence.
+Filtering leaves the reviewed plan, confirmation and apply payload unchanged.
+Keep conflict, unknown result, removal and permission checks visible.
+The live setup, access, credential and removal forms still have additional
+controls compared with the standalone v0.9.3 prototype. The pfSense status
+endpoint provides collection state. The NetBox link leads to the read-only
+inventory. Do not populate example records when inventory data is absent.
+Use the existing test-only release process separately. An RC1 pin does not
+authorize RC2. Browser fixtures cannot verify a live NetBox or provider.
+
 ## Source Detail and Schedule (UI-2)
 
 Pre-implementation baseline: `e5f797020837e98c8eabdb4249245a504dbdd10c`
@@ -84,7 +114,7 @@ Source sections are addressable links:
 
 | Section | Route | Content |
 | --- | --- | --- |
-| Overview | `/sources/:sourceInstance` | Activity, schedule, target and attention |
+| Overview | `/sources/:sourceInstance` | Activity, saved discovery, schedule, target and attention |
 | Sync | `/sources/:sourceInstance/sync` | Existing read-only Discovery, exact Plan and manual result |
 | Runs | `/sources/:sourceInstance/runs` | Latest 50 records filtered by exact source_instance |
 | Schedule | `/sources/:sourceInstance/schedule` | Schedule evidence and human-readable editing |

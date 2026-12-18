@@ -13,15 +13,15 @@ test('source categories and pfSense setup keep credentials out of repeated colle
  return route.fulfill({json:{}});
  });
  await page.setViewportSize({width:1920,height:1080});
- await page.goto('/sources/pfsense');
- await expect(page.getByRole('link',{name:'ESXi (1)',exact:true})).toBeVisible();
- await expect(page.getByRole('link',{name:'Proxmox (1)',exact:true})).toBeVisible();
- await expect(page.getByRole('link',{name:'pfSense (1)',exact:true})).toBeVisible();
+ await page.goto('/sources');
+ const filters=page.locator('.provider-filters');
+ for(const provider of ['ESXi','Proxmox','pfSense'])await expect(filters.getByText(new RegExp(provider+'\\s*1'))).toBeVisible();
+ await filters.getByRole('link',{name:/pfSense/}).click();
  const selected=page.locator('.sidebar [aria-current="page"]');
  await expect(selected).toHaveCount(1);
- await expect(selected).toHaveText(/pfSense\s*\(1\)/);
- const sourceIcon=await page.locator('.source-nav-toggle svg').first().boundingBox();
- const overviewIcon=await page.getByRole('link',{name:'Overview',exact:true}).locator('svg').boundingBox();
+ await expect(selected).toHaveText('Sources');
+ const sourceIcon=await selected.locator('svg').boundingBox();
+ const overviewIcon=await page.getByRole('link',{name:'Problems',exact:true}).locator('svg').boundingBox();
  expect(sourceIcon!.x).toBe(overviewIcon!.x);
  await page.screenshot({path:'test-results/aligned-pfsense-1920.png'});
  await page.getByRole('button',{name:'Connection',exact:true}).click();
@@ -44,16 +44,15 @@ test('source categories and pfSense setup keep credentials out of repeated colle
  await expect.poll(()=>calls.length).toBe(3);
  expect(calls[2]).toEqual({sync_enabled:false,interval_minutes:60,policy_revision:1});
  await expect(page.getByRole('dialog')).not.toBeVisible();
- await page.getByRole('link',{name:'Proxmox (1)',exact:true}).click();
- await expect(page).toHaveURL(/provider=proxmox/);
+ await selected.click();
+ for(const provider of ['Proxmox','ESXi']){
+  await filters.getByRole('button',{name:new RegExp(provider)}).click();
+  await expect(page).toHaveURL(new RegExp('provider='+provider.toLowerCase()));
+  await expect(filters.locator('[aria-pressed=true]')).toContainText(provider);
+ }
+ await page.getByRole('link',{name:'Problems',exact:true}).click();
  await expect(selected).toHaveCount(1);
- await expect(selected).toHaveText(/Proxmox\s*\(1\)/);
- await page.getByRole('link',{name:'ESXi (1)',exact:true}).click();
- await expect(selected).toHaveCount(1);
- await expect(selected).toHaveText(/ESXi\s*\(1\)/);
- await page.getByRole('link',{name:'Overview',exact:true}).click();
- await expect(selected).toHaveCount(1);
- await expect(selected).toHaveText('Overview');
+ await expect(selected).toContainText('Problems');
 });
 
 test('connection dialog closes while status request is pending',async({page})=>{

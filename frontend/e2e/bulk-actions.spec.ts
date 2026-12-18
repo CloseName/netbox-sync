@@ -20,6 +20,7 @@ test('bulk schedules preserve selection scope and current settings',async({page}
   return route.fulfill({status:404,json:{}});
  });
  await page.goto('/sources');
+ await page.getByRole('button',{name:'Bulk actions',exact:true}).click();
  await page.getByRole('checkbox',{name:'Select Source 001',exact:true}).check();
  await page.getByRole('button',{name:'Disable selected schedules',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Schedule disabled'})).toBeVisible();
@@ -60,7 +61,8 @@ test('bulk removal requires reviewed confirmation and reports partial failures',
   }
   return route.fulfill({status:404,json:{}});
  });
- await page.goto('/sources');await page.getByRole('checkbox',{name:'Select this page',exact:true}).check();
+ await page.goto('/sources');
+ await page.getByRole('button',{name:'Bulk actions',exact:true}).click();await page.getByRole('checkbox',{name:'Select this page',exact:true}).check();
  await page.getByRole('button',{name:'Delete resources',exact:true}).click();
  const dialog=page.getByRole('dialog');
  await expect(dialog.getByRole('button',{name:'Yes, delete',exact:true})).toBeDisabled();
@@ -103,6 +105,7 @@ test('disable all includes filtered-out sources and independent pfSense collecti
   return route.fulfill({status:404,json:{}});
  });
  await page.goto('/sources?provider=proxmox');
+ await page.getByRole('button',{name:'Bulk actions',exact:true}).click();
  await expect(page.getByRole('checkbox',{name:'Select Source 002',exact:true})).toHaveCount(0);
  await page.getByText('Global scheduling',{exact:true}).click();
  page.once('dialog',dialog=>dialog.accept());
