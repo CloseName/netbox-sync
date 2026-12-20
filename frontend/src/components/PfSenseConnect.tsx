@@ -1,3 +1,4 @@
+import {RefreshControl} from '../ui/RefreshControl';
 import {ProviderTabs,type ProviderTab} from '../ui/ProviderTabs';
 import {exactTime} from '../ui/format';
 import {useEffect,useRef,useState} from 'react';
@@ -105,7 +106,7 @@ export function PfSenseConnect({vm,refreshRevision=0,standalone=false}:{vm:PfSen
     {!!status?.collected_at&&<p>{t('Last collection: ','Последний сбор: ')}{exactTime(String(status.collected_at))}</p>}
     <a target="_blank" rel="noreferrer" href={vm.url}>{t('View in NetBox','Просмотр в NetBox')} ↗</a>
     <p className="muted">{t('pfSense data is read-only in NetBox.','Данные pfSense в NetBox доступны только для просмотра.')}</p>
-    <button disabled={busy||refreshing} onClick={()=>void refresh()}>{t('Refresh status','Проверить статус')}</button>
+    <RefreshControl loading={refreshing} disabled={busy} refresh={()=>void refresh()}/>
    </section>
    <aside className="panel"><h2>{t('Collection','Управление сбором')}</h2>
     <p>{!status?.ssh_port?'—':status.sync_enabled?String(status.interval_minutes??'—')+t(' min',' мин'):t('Manual collection','Ручной сбор')}</p>
@@ -138,5 +139,5 @@ export function PfSenseConnect({vm,refreshRevision=0,standalone=false}:{vm:PfSen
  {connection}
  {canCollect&&!!status?.ssh_port&&<button disabled={busy} onClick={()=>void run('schedule')}>{t('Save schedule','Сохранить расписание')}</button>}
  {canCollect&&<button disabled={busy||!status?.ssh_port} onClick={()=>void run('collect')}>{t('Collect now','Собрать сейчас')}</button>}
- <button type="button" disabled={refreshing} onClick={()=>void refresh()}>{refreshing?t('Refreshing…','Обновляем…'):t('Refresh status','Обновить состояние')}</button><button type="button" onClick={()=>dialog.current?.close()}>{t('Close','Закрыть')}</button></dialog></div></td></>;
+   <RefreshControl loading={refreshing} refresh={()=>void refresh()}/><button type="button" onClick={()=>dialog.current?.close()}>{t('Close','Закрыть')}</button></dialog></div></td></>;
 }

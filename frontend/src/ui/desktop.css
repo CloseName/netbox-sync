@@ -1,0 +1,146 @@
+/* Desktop controls shared by login and authenticated routes. */
+body button.rc-icon,body .session-actions button.rc-icon{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;min-width:36px;min-height:36px;border:0;background:transparent;color:var(--accent);padding:0;margin:0;font-size:20px}
+body button.rc-icon:hover{background:var(--accent-soft)}
+body .session-actions .language-control,body .login-controls .language-control{display:flex;margin:0;align-items:center}
+body .session-actions .language-control select,body .login-controls .language-control select{margin:0;width:auto;min-width:106px;min-height:34px;background:var(--surface);color:var(--text);border-color:var(--border)}
+body .login-controls,body .session-actions{align-items:center;gap:12px}
+body .sidebar .side-version{margin-top:auto;color:#bcdbd1;padding:16px 10px 0;border-top:1px solid #ffffff30;font-size:13px}
+body .user-options .sign-out{width:100%;display:flex;justify-content:flex-start;gap:9px;color:var(--text);padding:8px 0;border-top:1px solid var(--border)}
+body .session-actions .user-name{display:inline;max-width:30vw;overflow:hidden;text-overflow:ellipsis}
+body .sign-in-layout .login-product{display:block;color:#111;font-size:42px;font-weight:770;line-height:1.04;letter-spacing:-1.6px;margin-bottom:26px}
+:root[data-theme=dark] .sign-in-layout .login-product{color:#fff}
+body .login-product span,body .app-header .brand-lockup strong{display:block;color:#12ad78}
+body .sign-in-layout .auth-panel h1{font-size:24px;margin:0 0 20px}
+body .sign-in-layout .app-header .brand-lockup{display:none}
+body .sidebar{padding-top:120px}
+:root[data-theme=light] body .app-header .app-brand .brand-lockup{color:#111}
+:root[data-theme=light] body .sidebar{background:#edf5f1;border-right:1px solid var(--border);--nav-text:#18372d}
+:root[data-theme=light] body .sidebar a.active{color:#fff;background:#006948}
+body .credential-field{display:flex;position:relative;flex-direction:column;gap:7px;min-width:0;margin:0}
+body .credential-field>label{display:block;position:static;transform:none;transition:none;pointer-events:auto;color:var(--text);font-size:14px;line-height:1.4;padding:0;margin:0}
+body .credential-field>input,body .credential-field.has-secret>input{width:100%;height:42px;min-height:42px;box-sizing:border-box;padding:9px 42px 9px 11px;margin:0;font:inherit}
+body .credential-field button.credential-eye{position:absolute;inset:auto 2px 1px auto;width:40px;height:40px;min-height:0;margin:0;padding:0}
+body .auth-panel form fieldset{display:grid;gap:18px}
+@keyframes rotate-refresh{to{transform:rotate(360deg)}}
+body .refresh-control[aria-busy=true] svg,.health-dot.loading{animation:rotate-refresh .8s linear infinite}
+body .list-tools,body .users-tools.list-tools,body .list-foot{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-start;align-items:center;margin:14px 0;width:100%}
+body .list-tools .rc-search{width:auto;flex:1 1 270px;max-width:none;min-width:190px}
+body .list-tools .rc-search input{width:100%}
+body .list-foot,.list-tools .rc-pager{justify-content:flex-end}
+body .list-tools .pagination,body .list-foot .pagination{margin:0 0 0 auto;flex:none}
+body .list-tools select{width:auto;margin:0}
+body :is(.source-registry,.users-workspace,.runs-workspace) :is(.source-list-table,.user-table,.by-source,.run-table){max-height:none!important;height:auto!important;overflow:visible!important;border:0;box-shadow:none;border-radius:0;background:transparent;padding:0}
+body :is(.source-registry,.users-workspace,.runs-workspace) table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;background:transparent}
+body :is(.source-registry,.users-workspace,.runs-workspace) table thead th{position:sticky;top:49px;z-index:3;background:var(--surface-muted)}
+body :is(.source-registry,.users-workspace,.runs-workspace) tbody :is(td,th){background:transparent;overflow-wrap:anywhere;border-bottom:1px solid var(--border)}
+body :is(.source-registry,.users-workspace,.runs-workspace) tbody tr:hover{background:var(--surface-hover)}
+body .source-list-table table tr>:nth-child(1){width:29%}
+body .source-list-table table tr>:nth-child(2){width:17%}
+body .source-list-table table tr>:nth-child(3){width:34%}
+body .source-list-table table tr>:nth-child(4){width:20%}
+body .source-list-table table th,body .source-list-table table td{padding-inline:13px}
+body .source-registry .registry-tools{display:flex;margin-top:8px}
+body .attention-body{align-items:start}
+body .rc-danger,body .bulk-picker button.rc-danger{background:#bc303e;border-color:#bc303e;color:white;font-weight:650}
+body button.rc-danger:hover{background:#a52430}
+body .bulk-warning,body .cancel-edit{color:#b45309}
+:root[data-theme=dark] body .bulk-warning{color:#ffb660}
+body button.rc-icon.cancel-edit{color:#dd525d}
+body dialog.bulk-picker{width:min(630px,94vw);padding:24px 28px;overflow-x:hidden;box-sizing:border-box;scrollbar-gutter:stable;overflow-wrap:anywhere}
+body dialog.bulk-picker[open]{display:flex;flex-direction:column;gap:15px}
+body dialog.bulk-picker>*{margin:0;flex-shrink:0;min-width:0;max-width:100%;box-sizing:border-box}
+body dialog.bulk-picker .dialog-heading{justify-content:center;text-align:center;padding:0 0 16px}
+body dialog.bulk-picker .dialog-heading h2{flex:1;text-align:center;margin:0}
+body dialog.bulk-picker :is(label,fieldset){min-width:0;box-sizing:border-box}
+body dialog.bulk-picker :is(input:not([type=checkbox]),select){width:100%;min-width:0;max-width:100%;box-sizing:border-box;margin-bottom:0}
+body dialog.bulk-picker .bulk-list,body .bulk-picker .review-list{min-height:95px;max-height:55dvh;flex:1 1 auto;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
+body dialog.bulk-picker .bulk-list label{display:grid;grid-template-columns:18px minmax(0,1fr) 82px;justify-content:start;padding:10px 9px;min-width:0;margin:0;width:100%;gap:12px}
+.bulk-list label span small{display:block;font-weight:400;margin:4px 0 0}
+.bulk-list label>small{text-align:right}
+body .review-list section{padding:14px 8px;display:grid;gap:8px;border-bottom:1px solid var(--border)}
+.object-list{max-height:220px;overflow:auto;line-height:1.65}
+.compact-targets{display:flex;flex-wrap:wrap;gap:6px;max-height:18dvh;overflow:auto}
+.compact-targets span{padding:5px 8px;background:var(--surface-muted);border-radius:5px;font-size:13px}
+body .bulk-picker footer,.step-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:18px;border-top:1px solid var(--border);padding-top:16px}
+.line-check,.endpoint-tools,.endpoint-tools .checkbox-label{display:flex;align-items:center;gap:10px}
+body .add-source-workspace{max-width:900px!important}
+body .add-source-workspace .wizard-steps{display:flex;align-items:center;margin:20px 0}
+body .add-source-workspace .wizard-steps button{display:flex;gap:9px;align-items:center;flex:1;background:none;border:0;opacity:1;color:var(--muted);padding:0;font-size:14px;white-space:nowrap}
+body .add-source-workspace .wizard-steps button:last-child{flex:0}
+body .wizard-steps button:not(:last-child)::after{content:"";height:1px;background:var(--border);flex:1}
+body .wizard-steps button span{width:28px;height:28px;display:grid;place-items:center;background:var(--surface-muted);border-radius:50%}
+body .wizard-steps button[aria-current] span{background:#00775b;color:white}
+body .add-source-workspace .wizard-steps button[aria-current]{color:var(--accent)}
+body .add-source-workspace .connection-step fieldset{padding:26px 30px;border:1px solid var(--border);border-radius:12px}
+body .add-source-workspace .endpoint-grid,body .ldap-settings .endpoint-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(135px,1fr);align-items:start;gap:18px}
+body .endpoint-tools{padding:10px 0 18px;border-bottom:1px solid var(--border);margin-bottom:18px}
+body .endpoint-tools label.checkbox-label{margin:0 0 0 auto;width:auto;background:none;padding:0;gap:7px}
+body .endpoint-tools input[type=checkbox]{margin:0;width:17px}
+body .connection-step .credential-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));align-items:start;gap:15px;margin-block:18px}
+body .credential-grid>p{grid-column:1/-1;margin:0;color:var(--muted)}
+body .connection-step .credential-grid label{margin:0;line-height:20px;gap:7px}
+body .connection-step .credential-grid input,body .connection-step .credential-grid select{margin:0;height:42px;min-height:42px}
+body .credential-grid>label{display:grid;align-content:start}
+body .mini-access{margin-top:16px;font-size:14px;line-height:1.6}
+body .connection-notice{border-left:3px solid #d84652;padding:14px 20px;background:var(--surface);margin-block:14px}
+body .connection-notice p{margin:6px 0}
+body [aria-invalid=true]{border-color:#e45959;outline:1px solid #e45959}
+body .app-content>.settings-workspace{max-width:none}
+body .settings-workspace .settings-layout{grid-template-columns:clamp(205px,17vw,310px) minmax(0,1fr);gap:clamp(20px,3vw,64px)}
+body .settings-content{min-width:0}
+body .rc-settings,body .connection-card{display:grid;gap:18px;margin:0}
+body .rc-settings>header,body .inline-edit,.health-line{display:flex;align-items:center;justify-content:space-between;gap:16px}
+body .inline-edit{align-items:end}
+body .inline-edit label{flex:1;margin:0;display:grid;gap:8px}
+body .inline-edit input{margin:0}
+.rc-settings table{width:100%}
+.rc-settings table td:last-child{text-align:right}
+.rc-settings h2{margin:0}
+body .ldap-settings .ldap-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+body .ldap-settings fieldset{display:grid;gap:14px}
+body .ldap-settings label{margin:0}
+body .ldap-settings .ldap-enable{display:flex;align-items:center;gap:9px}
+body .health-line{padding:15px 12px;border-bottom:1px solid var(--border)}
+.health-line span:first-child{margin-right:auto;font-weight:600}
+.health-line span+span{font-size:14px;color:var(--muted)}
+.health-dot{border-radius:50%;width:23px;height:23px;display:grid;place-items:center;background:var(--surface-muted);color:var(--muted)}
+.health-dot.healthy{color:white;background:#087856}
+.health-dot.unavailable{color:white;background:#c23441}
+.health-dot.degraded{color:#221900;background:#efb630}
+.health-dot.loading{border:2px solid var(--border);border-top-color:var(--accent);box-sizing:border-box}
+
+body dialog.bulk-picker .dialog-heading{position:static;background:none;inset:auto;margin:0}
+body dialog.bulk-picker .dialog-heading h2{padding:0}
+body dialog.bulk-picker>label:not(.line-check){display:grid;gap:8px}
+body dialog.bulk-picker>label.rc-search{display:flex;width:100%;margin:0}
+body dialog.bulk-picker>label.rc-search input{margin:0}
+body dialog.team-members header,body dialog.team-members .review-list section{display:flex;align-items:center;justify-content:space-between;gap:15px}
+body dialog.team-members .review-list section small{display:block;color:var(--muted);margin-top:5px}
+body .connection-feedback:empty{display:none}
+body .connection-feedback>*{margin:5px 0}
+body dialog.bulk-picker .line-check{display:flex;gap:8px;align-items:center}
+body dialog.bulk-picker .line-check input{margin:0}
+body .source-registry tbody tr:nth-child(even),body .users-workspace tbody tr:nth-child(even),body .runs-workspace tbody tr:nth-child(even){background:color-mix(in srgb,var(--surface) 55%,transparent)}
+body .single-review{display:grid;gap:14px;width:100%}
+body .single-review .line-check{display:flex;gap:10px}
+body .single-review input[type=checkbox]{width:18px;margin:0}
+body .single-review footer{display:flex;align-items:center;gap:14px;justify-content:flex-end}
+
+
+body .attention-tools .rc-search input{border:0;box-shadow:none;padding:0;width:100%;min-height:0;background:transparent}
+body dialog.bulk-picker fieldset{display:grid;gap:12px;border:1px solid var(--border);border-radius:8px;padding:15px}
+body dialog.bulk-picker :is(fieldset,details) label{display:grid;gap:6px;margin:0}
+body dialog.bulk-picker details form{display:grid;gap:14px;margin-top:12px}
+body dialog.bulk-picker>footer{position:sticky;bottom:-24px;background:var(--surface);padding:14px 0;z-index:2}
+body dialog.bulk-picker>footer:not(:last-child){position:static}
+body .run-filters label:first-child{flex:1}
+body .run-filters label:first-child input{width:100%}
+body .run-filters .refresh-control{align-self:flex-end}
+body .runs-workspace .pagination label{display:flex;align-items:center;gap:8px;margin:0}
+body .runs-workspace .pagination select{width:auto;margin:0}
+
+
+:root[data-theme=light] body .sidebar .side-version{color:#37584e;border-color:#cdded8}
+body dialog.bulk-picker .review-list section .bulk-warning{font-size:14px}
+body .rc-settings table td,body .rc-settings table th{overflow-wrap:anywhere}
+body dialog.bulk-picker .review-list input{margin-top:7px}

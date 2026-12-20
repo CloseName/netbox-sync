@@ -21,7 +21,6 @@ class DirectoryUsers:
     auth_secrets: Any
     event: Callable[..., None]
     session: Callable[..., dict]
-    recent: Callable[..., None]
 
     def migrate_directory(self):
         """Migrate saved directory roles, disabling ambiguous legacy group mappings."""
@@ -124,10 +123,8 @@ class DirectoryUsers:
 
         self.session(payload.get("session"), "identity.manage")
         if action == "ldap.users.sync":
-            self.recent(payload.get("session"))
             return self.sync_directory()
         if action == "ldap.users.role":
-            self.recent(payload.get("session"))
             local = self.state.get("principal")
             # The local emergency administrator is mandatory and cannot be edited here.
             if not local or local.get("disabled"):
@@ -159,7 +156,8 @@ class DirectoryUsers:
             (
                 u
                 for u in self.state.get("ldap_users", {}).values()
-                if query.casefold() in (u["username"] + " " + u["display_name"]).casefold()
+                if u.get("access_state") != "not_member"
+                and query.casefold() in (u["username"] + " " + u["display_name"]).casefold()
             ),
             key=lambda u: (u["username"].casefold(), u["id"]),
         )

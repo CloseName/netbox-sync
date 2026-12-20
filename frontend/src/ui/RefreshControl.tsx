@@ -1,8 +1,10 @@
-import {useState} from 'react';
 import {useLanguage} from './language';
-import {exactTime} from './format';
-export function RefreshControl({loading,error,received,refresh}:{loading:boolean;error:boolean;received:string|null;refresh:()=>void}){
- const [requested,setRequested]=useState(false),[language]=useLanguage();
- const t=(en:string,ru:string)=>language==='ru'?ru:en;
- return <div className="refresh-control"><button disabled={loading} aria-busy={loading} onClick={()=>{setRequested(true);refresh();}}>{loading?t('Refreshing…','Обновляем…'):t('Refresh','Обновить')}</button><span role="status" aria-live="polite">{loading?t('Loading fresh data…','Загружаем свежие данные…'):error?t('Refresh failed. Retry.','Не удалось обновить. Повторите.'):requested&&received?t('Updated: ','Обновлено: ')+exactTime(received):''}</span></div>;
+export function RefreshControl({loading,error,refresh,disabled}:{loading:boolean;disabled?:boolean;error?:boolean;received?:string|null;refresh:()=>void}){
+ const [language]=useLanguage();
+ const label=language==='ru'?'Обновить':'Refresh';
+ return <button type="button" className="rc-icon refresh-control" aria-label={label} title={label} disabled={loading||disabled} aria-busy={loading} onClick={refresh}>
+   <svg width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M20.5 10a8.6 8.6 0 0 0-15-4L3 9m0-6v6h6M3.5 14a8.6 8.6 0 0 0 15 4l2.5-3m0 6v-6h-6"/>
+   </svg>{error&&<span className="sr-only">{language==='ru'?'Не удалось обновить':'Refresh failed'}</span>}
+ </button>;
 }

@@ -1,3 +1,4 @@
+import {RefreshControl} from '../ui/RefreshControl';
 import {frequency} from '../ui/ScheduleCell';
 import {exactTime} from '../ui/format';
 import {usePermission} from '../AuthGate';
@@ -244,8 +245,7 @@ export function SourceSchedule({
                   }}
                 >
                   {tr("Edit schedule")}{" "}</button>
-                <button disabled={resource.loading} onClick={resource.refresh}>
-                  {tr("Refresh schedule")}{" "}</button>
+                <RefreshControl loading={resource.loading} refresh={resource.refresh}/>
               </div>
             </>
           )}

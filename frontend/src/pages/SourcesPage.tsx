@@ -1,3 +1,4 @@
+import {RefreshControl} from '../ui/RefreshControl';
 import {LifecycleResolution} from '../components/LifecycleResolution';
 import {RunReconciliation} from '../components/RunReconciliation';
 import {TeamEditor} from '../components/SourceTeams';
@@ -338,11 +339,7 @@ export function SourcesPage() {
             <details id="diagnostics" className="source-panel" open={location.hash==="#diagnostics"}><summary>{tr("Source diagnostics")}</summary>
               <div className="page-heading">
                 <h2>{tr("Source diagnostics")}{" "}</h2>
-                <button
-                  disabled={diagnostics.loading}
-                  onClick={diagnostics.refresh}
-                >
-                  {tr("Refresh evidence")}{" "}</button>
+                <RefreshControl loading={diagnostics.loading} refresh={diagnostics.refresh}/>
               </div>
               {diagnostics.loading && (
                 <LoadingState label={tr("Loading evidence…")} />
@@ -480,8 +477,7 @@ function SourceRuns({
     <section id="runs" className="source-panel">
       <div className="page-heading">
         <h2>{tr("Source runs")}{" "}</h2>
-        <button disabled={resource.loading} onClick={resource.refresh}>
-          {tr("Refresh runs")}{" "}</button>
+          <RefreshControl loading={resource.loading} refresh={resource.refresh}/>
       </div>
       <p className="muted">
         {tr("Latest 50 runs for this source. Action counts describe the recorded plan, not confirmed applied changes.")}{" "}</p>

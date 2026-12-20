@@ -3,23 +3,6 @@ import {useLayoutEffect, useRef} from 'react';
 // Keep navigation hints in this tab only. Never persist data from the source.
 export function useSourcePosition(search: string, ready: boolean) {
   const table = useRef<HTMLDivElement>(null);
-  // Use the actual toolbar height, including wrapped labels and status messages.
-  // Observe only preceding siblings so a table resize cannot resize itself.
-  useLayoutEffect(() => {
-    const pane = table.current;
-    if (!pane) return;
-    const fit = () => {
-      const top = pane.getBoundingClientRect().top + window.scrollY;
-      pane.style.setProperty('--registry-height', 'max(260px, calc(100dvh - '+Math.ceil(top+24)+'px))');
-    };
-    const observer = new ResizeObserver(fit);
-    for (let el=pane.previousElementSibling; el; el=el.previousElementSibling) observer.observe(el);
-    const header = document.querySelector('.app-header');
-    if (header) observer.observe(header);
-    window.addEventListener('resize',fit);
-    fit();
-    return () => { observer.disconnect(); window.removeEventListener('resize',fit); };
-  });
   const key = 'sources-scroll:' + search;
   const remember = (href: string) => {
     try {

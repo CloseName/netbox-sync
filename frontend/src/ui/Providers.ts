@@ -1,7 +1,6 @@
-import {useCallback} from 'react';
+import {useCloud} from './Workspace';
 import {usePermission} from '../AuthGate';
 import {fetchPfSense} from '../api/pfsense';
-import {fetchAccounts} from '../pages/SelectelPage';
 import {useResource} from './useResource';
 import {useLanguage} from './language';
 
@@ -13,9 +12,9 @@ export function useProviders(){
  const admin=usePermission('bootstrap.manage');
  const [lang]=useLanguage(),t=(en:string,ru:string)=>lang==='ru'?ru:en;
  const pf=useResource(fetchPfSense);
- const cloud=useResource(useCallback((signal:AbortSignal)=>admin?fetchAccounts(signal):Promise.resolve({items:[],import_ready:false}),[admin]));
+ const cloud=useCloud();
  const rows:ProviderRow[]=[];
- for(const a of cloud.data?.items??[]){
+ for(const a of admin?cloud.data?.items??[]:[]){
   if(a.deleted)continue;
   const schedule=a.schedule;
   const cadence=!schedule || schedule.kind==='off' || a.enabled===false ? t('Off','Выкл.') :

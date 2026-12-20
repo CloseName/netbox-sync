@@ -1,30 +1,32 @@
 # Frontend
 
-Green UI v1.0 RC3 uses React Router with browser history.
+Green UI v1.0 RC4 uses React Router with browser history.
 Routes: Problems `/`, Sources `/sources`, registration `/sources/add`,
 source sections `/sources/:sourceInstance/*`, Runs `/runs`, run `/runs/:runId`,
-Diagnostics `/diagnostics`, and system health `/system`. Provider pages include
+the compatibility redirect `/diagnostics` to Problems, and system health `/system`. Provider pages include
 `/sources/pfsense` and experimental `/sources/selectel`. Settings is `/settings`,
 with `section=teams`, `section=destinations`, and authentication sections;
 `/policy` redirects to destination settings. Directory users is `/users`.
 Routes and controls are permission-gated in `src/App.tsx` and `src/AuthGate.tsx`.
 The main navigation opens Problems, Sources, Runs, Users and Settings according
-to server permissions. Platform scope is selected in Sources. The profile shows
-the assigned role and username. The header includes theme, language and sign-out.
+to server permissions. Platform scope is selected in Sources. The header shows the username, language and theme. The profile menu shows
+the assigned role and sign-out. Active sessions no longer need a separate password
+challenge for privileged settings changes. Role, session, CSRF and directory checks still apply.
+Users lists current AD group members, including disabled accounts. Manual directory
+synchronization is in LDAP settings.
 The application has no demo identity selector or example-data switch. Login,
 enrollment, first setup and account changes use the existing server session. Test this build with the backend from the same revision. Check the
 installed revision before planning a separate upgrade of an older test instance.
 
 FastAPI serves the same built index only for the explicit frontend paths.
 Unknown API routes, missing assets and unknown frontend paths do not fall back
-to HTML. Vite provides the local development fallback. No API DTO or privilege
-changes were made.
+to HTML. Vite provides the local development fallback. Use the matching RC4 auth service. The reauthentication route has been retired.
 
 Problems reads sources and diagnostics independently.
 The scrollable queue shows every source with an attention item in priority
 order. It can filter by severity and search by source or latest run ID. Selecting
 an item shows its evidence and links to the existing investigation flows.
-Detailed component checks and stale-run evidence remain at /diagnostics.
+Selectel issues join the queue for authorized users. Component checks are in Settings under System health.
 Runs opens a schedule and last-result table by source. The Journal tab
 (/runs?view=journal) contains the cursor-based history. Existing filtered history
 links still open the journal. Scheduled writes remain in provider-specific controls.
@@ -40,20 +42,20 @@ stale, delayed, failed/blocked/locked outcome, other reported warnings.
 Sources search, provider/health/schedule/attention/site filters, sort/direction,
 page and 25/50/100 page size live in URL query parameters. Filtering and pagination
 apply to the complete returned source list, not to a partial run selection.
-The visible filter bar exposes search, sync status and provider scope. The combined registry pages hypervisors, pfSense VMs and permitted, non-deleted
-Selectel accounts together. Bulk selection only addresses hypervisor rows. pfSense and experimental Selectel retain their
+The visible filter bar exposes search and provider scope. The combined registry pages hypervisors, pfSense VMs and permitted, non-deleted
+Selectel accounts together. The bulk panel has independent platform and search filters. pfSense and experimental Selectel retain their
 separate views and existing access checks. Other supported URL parameters can still restrict results
 even though they no longer have individual filter controls.
 Source links preserve the originating query in browser history state.
-The registry fits the available viewport below the toolbar, with a sticky header
-and local scrolling. On return, tab-local session storage restores the window
-and table offsets and focus to the originating link when it is still present.
+Sources, Users and Runs use document scrolling, sticky table headers and paging
+above and below the list. Journal uses a cursor trail and shows the returned range.
+On return to Sources, tab-local storage restores the originating link and window position.
 Client-side operation is verified with 105 unit-test rows and 125 browser-fixture
 rows. At several hundred sources, measure payload, join/render time and diagnostics
 query latency before increasing scale. Server-side filtering/pagination and explicit
 coverage metadata are follow-up backend work, not claimed by this UI.
 
-Resources retain successful data on failed refresh and display its received time.
+Resource errors remain visible when a previous response is retained.
 Requests have a 15-second client timeout, unmount cancellation, and no automatic
 refresh or write retry. An aborted HTTP request does not promise server cancellation.
 Source components are remounted by route identity to isolate in-flight local results.
@@ -61,7 +63,7 @@ Source components are remounted by route identity to isolate in-flight local res
 Shared UI files under src/ui own health/schedule/outcome labels, attention/query
 derivations, human date/duration formatting, primitives and light/dark theme tokens.
 Unknown is neutral. Technical enums remain available as titles or technical details.
-Light/Dark/System preference and its verification are documented in UI-5 below.
+The desktop toggle explicitly selects light or dark. UI-5 describes the earlier preference control.
 
 The later UI-stage sections retain implementation history. Check current route
 and rendering code before treating an older statement as a current UI contract.
@@ -82,7 +84,7 @@ native controls, labeled filters, sortable table headers, controlled table overf
 and reduced-motion rules. Browser checks cover navigation, direct refresh, basic
 keyboard access and overflow; they are not a WCAG conformance certification.
 
-## RC3 desktop behavior
+## RC4 desktop behavior
 
 The source configuration menu groups team, NetBox placement, networks, connection
 and removal under permission checks. Placement and network settings share one
@@ -91,8 +93,12 @@ The schedule editor opens with the saved baseline for authorized users.
 The registry DTO has no calendar. Visible enabled hypervisors use the schedule
 endpoint and pfSense uses status, with up to four concurrent reads across
 the table. Failed reads do not fall back to a potentially misleading interval.
-Bulk actions only select hypervisors on the current registry page. Search in
-the drawer narrows the visible choices. Closing a nested review keeps selection.
+The bulk panel loads all available sources independently of registry paging.
+Administrators can disable schedules across the four providers after confirmation.
+The action requires complete provider lists. Each source is updated independently,
+so inspect individual failures. Active jobs continue. Bulk removal covers only
+ESXi and Proxmox. Check the object lists, enter each ready source name, acknowledge
+the consequences and confirm. Blocked sources are skipped.
 
 Saved discovery projects disks, NICs and IPs from the returned properties.
 An adapter address is not also counted from the same guest's summary. Equal
@@ -103,7 +109,7 @@ operation breakdown by endpoint. Counts of operations can differ from the
 number of unique mutation targets. The journal shows Moscow timestamps,
 source, outcome and trigger. Open the trigger for duration, counts and attention.
 
-## RC3 verification scope
+## RC4 verification scope
 
 Compare the local authenticated build against Green v0.9.3 using the same
 viewport, language and theme. Verify the default Problems route, responsive
@@ -120,8 +126,7 @@ The live setup, access, credential and removal forms still have additional
 controls compared with the standalone v0.9.3 prototype. The pfSense status
 endpoint provides collection state. The NetBox link leads to the read-only
 inventory. Do not populate example records when inventory data is absent.
-Use the existing test-only release process separately. A previous candidate pin does not
-authorize RC3. Browser fixtures cannot verify a live NetBox or provider.
+Use the existing test-only release process separately. For a merged release use the pinned main updater. Browser fixtures cannot verify a live NetBox or provider.
 
 ## Source Detail and Schedule (UI-2)
 

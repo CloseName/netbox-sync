@@ -15,7 +15,7 @@ import {updateTokenUser} from '../ui/proxmoxToken';
 import {SourcePlacement} from '../components/SourcePlacement';
 import type {Placement} from '../components/SourcePlacement';
 import type {SourcePreview} from '../api/onboarding';
-import {DestinationPermission} from "../components/DestinationPermission";
+
 import {OperationFeedback} from "../ui/OperationFeedback";
 import {tr} from "../ui/i18n";
 import {useLanguage} from "../ui/language";
@@ -32,7 +32,7 @@ import {
   checkDestination,
   CatalogFailure,
 } from "../api/onboarding";
-import { SourceAccessHelp } from "../components/SourceAccessHelp";
+
 import type { Source } from "../api/sources";
 
 import { Link, useNavigate, useSearchParams, useBlocker } from "react-router-dom";
@@ -78,7 +78,7 @@ export function AddSourcePage() {
   const [created, setCreated] = useState<Source | null>(null);
 
   const navigate=useNavigate(),[params,setParams]=useSearchParams();
-  const canPolicy=usePermission('policy.write'), canAssignTeam=usePermission('source.configure');
+  const canAssignTeam=usePermission('source.configure');
   const teams=useTeams(),[team,setTeam]=useState(''),[teamSearch,setTeamSearch]=useState('');
   const [teamUnconfirmed,setTeamUnconfirmed]=useState(false);
   const [showSecret,setShowSecret]=useState(false);
@@ -111,7 +111,7 @@ export function AddSourcePage() {
   }, [error, token, created, step]);
   async function checkAddress(){
     if(inFlight.current)return;inFlight.current=true;setStarted(Date.now());setBusyAction('address');setBusy(true);setError('');setNotice('');setConnectionCode(null);
-    try{await checkDestination({source_type:type,address:connection.address,port:connection.port});setNotice(t('Address allowed by current DNS and destination policy. Authentication is not checked; the connection test rechecks the address.','Адрес разрешён текущими DNS и политикой назначений. Вход не проверен; проверка подключения повторно проверит адрес.'));}
+    try{await checkDestination({source_type:type,address:connection.address,port:connection.port});setNotice(t('Address allowed','Адрес разрешён'));}
     catch(failure){if(failure instanceof SourceConnectionError)setConnectionCode(failure.code);setError(failure instanceof SourceConnectionError?connectionMessages[failure.code][language==='ru'?1:0]:t('Address could not be checked. No credentials were sent.','Адрес не удалось проверить. Учётные данные не отправлялись.'));}
     finally{inFlight.current=false;setBusy(false);}
   }
@@ -231,8 +231,7 @@ export function AddSourcePage() {
   return (
     <main className="add-source-workspace" ref={workspace}>
       <PageHeader
-        title={tr("Add source")}
-        description={t('Automatic synchronization stays off.','Автосинхронизация при добавлении выключена.')}
+          title={t('Add source','Добавление источника')}
       />
       {step===1&&<div className="provider-picker">
         {(['esxi','proxmox'] as const).map(provider=>{
@@ -251,14 +250,14 @@ export function AddSourcePage() {
         <Link to="/sources/pfsense"><ProviderIcon provider="pfsense"/>pfSense</Link>
       </div>}
       <nav className="wizard-steps" aria-label={t('Source setup steps','Шаги добавления источника')}>
-        {[t('Connection','Подключение'),t('Source settings','Настройки источника'),t('Review and add','Проверка и добавление')].map((label,i)=><button type="button" key={i} aria-current={step===i+1?'step':undefined} disabled={busy||i+1>(token?(review?3:2):1)} onClick={()=>go(i+1)}><span>{i+1}</span>{label}</button>)}
+        {[t('Connection','Подключение'),t('Placement in NetBox','Размещение в NetBox'),t('Review','Проверка')].map((label,i)=><button type="button" key={i} aria-current={step===i+1?'step':undefined} disabled={busy||i+1>(token?(review?3:2):1)} onClick={()=>go(i+1)}><span>{i+1}</span>{label}</button>)}
       </nav>
       <dialog ref={exitDialog} onCancel={event=>{event.preventDefault();if(blocker.state==='blocked')blocker.reset();}}>
         <h2>{t('Your entered data will be lost','Введённые данные будут потеряны')}</h2>
         <div className="page-actions"><button autoFocus type="button" onClick={()=>{if(blocker.state==='blocked')blocker.reset();}}>{t('Stay','Остаться')}</button><button type="button" onClick={()=>{remembered=null;saveSourceDraft(owner,null);if(token)void cancelOnboarding(token).catch(()=>{});if(blocker.state==='blocked')blocker.proceed();}}>{t('Leave','Выйти')}</button></div>
       </dialog>
       <RegistrationContinuation key={String(uncertain)} language={language} done={setCreated} focusAttempt={uncertain&&draft.registration_id?{source:draft.source_instance,operation:draft.registration_id}:undefined}/>
-      {validation.summary}
+      {step!==1&&validation.summary}
       {error&&canRecover&&hostConflicts.length>0&&<SourceIdentityRecords key={hostConflicts[0].source_instance} source={hostConflicts[0].source_instance}/>}
       {error&&hostConflicts.length>0&&<section aria-label={t('Conflicting source records','Конфликтующие записи источников')}>
         <p>{t('Recorded identity matches do not prove that the physical servers are identical. Review ownership and history before recovery.','Совпадение сохранённого идентификатора не доказывает тождество физических серверов. Перед восстановлением проверьте принадлежность и историю.')}</p>
@@ -267,12 +266,10 @@ export function AddSourcePage() {
       {error&&existingSource&&legacyReview&&<LifecycleResolution key={existingSource} source={existingSource}/>}
       {error&&existingSource&&!removedSource&&<p><Link to={sourcePath(existingSource)}>{t('Open existing source','Открыть существующий источник')}</Link></p>}
       {step>1&&expiresAt&&<p className="muted">{t('Connection check valid until: ','Проверка подключения действует до: ')}{exactTime(new Date(expiresAt).toISOString())}</p>}
-      {notice&&<p role="status">{notice}</p>}
-      {error && (
-        <p role="alert" tabIndex={-1} className="source-error">
-          {connectionCode?connectionMessages[connectionCode][language==='ru'?1:0]:Object.values(hostRegistrationMessages).find(messages=>messages.includes(error))?.[language==='ru'?1:0]??tr(error)}
-        </p>
-      )}
+      {notice&&step!==1&&<p role="status">{notice}</p>}
+      {error&&!connectionCode&&<div role="alert" tabIndex={-1} className="source-error">
+       {Object.values(hostRegistrationMessages).find(messages=>messages.includes(error))?.[language==='ru'?1:0]??tr(error)}
+      </div>}
       {canRecover&&removedSource&&existingSource&&type==='esxi'&&<SourceRecovery key={existingSource+':'+recoveryGeneration} source={existingSource}
         readCredentials={()=>{const form=sourceForm.current;if(!form||!validation.validate(form))return null;
           const data=new FormData(form);
@@ -285,17 +282,15 @@ export function AddSourcePage() {
         clearSecret={()=>{const input=sourceForm.current?.elements.namedItem('secret') as HTMLInputElement|null;if(input)input.value='';setHasSecret(false);setShowSecret(false);}}
         busyChanged={value=>{setBusyAction('recovery');setBusy(value);}}
         done={source=>{setRestored(true);setCreated(source);}}/>}
-      {canPolicy&&connectionCode==='SOURCE_DESTINATION_DENIED'&&<DestinationPermission host={connection.address} done={()=>{setConnectionCode(null);setError('');setNotice(t('Destination allowed. Test the connection.','Назначение разрешено. Проверьте подключение.'));}}/>}
-      {busy && <OperationFeedback operation={{connection:t('Checking connection and reading host information','Проверяем подключение и получаем сведения о хостах'),address:t('Checking destination','Проверяем адрес'),placement:t('Checking placement','Проверяем размещение'),registration:t('Registering source','Регистрация источника'),reconcile:t('Checking registration result','Проверяем результат добавления'),recovery:t('Source recovery in progress','Восстановление источника')}[busyAction]} phase="sending" started={started}/>}
+      {step!==1&&busy && <OperationFeedback operation={{connection:t('Checking connection and reading host information','Проверяем подключение и получаем сведения о хостах'),address:t('Checking destination','Проверяем адрес'),placement:t('Checking placement','Проверяем размещение'),registration:t('Registering source','Регистрация источника'),reconcile:t('Checking registration result','Проверяем результат добавления'),recovery:t('Source recovery in progress','Восстановление источника')}[busyAction]} phase="sending" started={started}/>}
       {step===1 ? (
-        <form ref={sourceForm} noValidate onSubmit={test} onChangeCapture={invalidate} className="source-form wizard-form connection-step" autoComplete="off">
+        <form ref={sourceForm} noValidate onSubmit={test} onChangeCapture={()=>{invalidate();validation.clear();if(connectionCode){setConnectionCode(null);setError('')}setNotice('')}} className="source-form wizard-form connection-step" autoComplete="off">
           <fieldset disabled={busy} aria-busy={busy}>
-            <legend>{tr("Connection")}{" "}</legend>
 
 
             <div className="form-grid endpoint-grid">
               <label>
-                {tr("Hostname or IPv4 address")}{" "}<input
+                {t("Server address","Адрес сервера")}<input
                   required
                   value={connection.address}
                   pattern="[^/@%?#:\\\\ ]+"
@@ -307,13 +302,13 @@ export function AddSourcePage() {
                   }
                 />
               </label>
-            <label>{t('HTTPS port', 'Порт HTTPS')} *
+            <label>{t('HTTPS port', 'Порт HTTPS')}
               <input type="number" min={1} max={65535} step={1} required value={connection.port || ''}
                 onChange={event=>setConnection({...connection,port:Number(event.target.value)})}/>
             </label>
-              <span className="muted">{t('Use the exact HTTPS port for checks and sync. No automatic fallback.', 'Укажи точный порт HTTPS для проверки и синхронизации. Перебора портов нет.')}</span>
             </div>
-            <SourceAccessHelp provider={type} language={language}/>
+            <div className="endpoint-tools"><button className="plain" type="button" disabled={busy||!connection.address} onClick={()=>void checkAddress()}>{t('Check address','Проверить адрес')}</button>
+             {notice&&<span role="status">{notice}</span>}
             <label className="checkbox-label">
               <input
                 type="checkbox"
@@ -326,13 +321,7 @@ export function AddSourcePage() {
                 }
               />{" "}
               {tr("Verify TLS certificate")}{" "}</label>
-            <details><summary>{t("Connection options","Параметры подключения")}</summary><button type="button" disabled={busy||!connection.address} onClick={()=>void checkAddress()}>{t('Check address without credentials','Проверить адрес без учётных данных')}</button>
-            {canPolicy&&connection.address&&<details><summary>{t('Review destination permission before entering credentials','Проверить разрешение адреса до ввода учётных данных')}</summary><DestinationPermission host={connection.address} done={()=>{setError('');setConnectionCode(null);setNotice(t('Destination allowed. Test the connection.','Назначение разрешено. Проверьте подключение.'));}}/></details>}
-            <p className="muted">{t('Use the certificate hostname and a complete chain from a CA trusted by the standard worker image. Ask the source operator to correct the certificate or hostname. A separate provider CA upload is not supported yet; the optional NetBox CA does not establish provider trust.','Используйте имя из сертификата и полную цепочку CA, которому доверяет штатный образ обработчиков. Исправить сертификат или имя должен оператор источника. Отдельная загрузка CA источника пока не поддерживается; настройка CA для NetBox не распространяется на источники.')}</p>
-            </details><h2>{t('Source credentials', 'Доступ к источнику')}</h2>
-            <p className="muted">
-              {t('Credentials apply only to this source. ', 'Данные доступа относятся только к этому источнику. ')}
-            </p>
+            </div><h2>{t('Source credentials','Доступ к источнику')}</h2>
             <div className="account-methods" role="group" aria-label={t('Sign in with','Способ входа')}>
               {(['local','domain','existing'] as const).map(mode=><button type="button" key={mode} aria-pressed={access===mode}
                onClick={()=>{
@@ -355,13 +344,13 @@ export function AddSourcePage() {
               <label>{tr("Password")}<input name="secret" type="password" required autoComplete="new-password" onChange={e=>setHasSecret(!!e.target.value)}/></label>
             </div> : (<div className="form-grid credential-grid">
               <div>
-                <CredentialField label={type === "proxmox" ? tr("Token user (user@realm)") : tr("Username")} autoComplete="section-source-access username" name="username" required aria-describedby="source-user-hint" value={identity.user} onChange={e=>setIdentity(old=>type==='proxmox'?updateTokenUser(old,e.target.value):{...old,user:e.target.value})} />
-                <small id="source-user-hint">{type === 'proxmox' ? t('Include your actual realm, e.g. netbox-sync@pve. You can paste user@realm!token here; the two fields are separated explicitly.', 'Можно вставить user@realm!token. Имя токена подставится автоматически.') : t('Local ESXi user, e.g. netbox-sync.', 'Локальный пользователь ESXi, например netbox-sync.')}</small>
+                <CredentialField label={type === "proxmox" ? tr("Token user (user@realm)") : tr("Username")} autoComplete="section-source-access username" name="username" required value={identity.user} onChange={e=>setIdentity(old=>type==='proxmox'?updateTokenUser(old,e.target.value):{...old,user:e.target.value})} />
+                {type==="proxmox"&&<small>{t("Format: user@realm or user@realm!token","Формат user@realm или user@realm!token")}</small>}
               </div>
               {type === "proxmox" && (
                 <label>
-                  {tr("Token name (without user prefix)")}{" "}<input name="token_id" required aria-describedby="source-token-hint" value={identity.token} onChange={e=>setIdentity(old=>({...old,token:e.target.value,edited:true,parsed:false}))} />
-                  <small id="source-token-hint">{identity.parsed?t('Full identifier split into user and token name. Review both fields.', 'Полный идентификатор разделён на пользователя и имя токена. Проверьте оба поля.'):t('Suggested from the user name. Editable: enter your actual token name if different.', 'Проверь имя токена в Proxmox и при необходимости исправь.')}</small>
+                  {tr("Token name (without user prefix)")}{" "}<input name="token_id" required value={identity.token} onChange={e=>setIdentity(old=>({...old,token:e.target.value,edited:true,parsed:false}))} />
+                {identity.parsed&&<small>{t('Check the extracted token name.','Проверь имя токена.')}</small>}
                 </label>
               )}
               <div>
@@ -369,17 +358,28 @@ export function AddSourcePage() {
                   name="secret"
                   onChange={event=>setHasSecret(!!event.target.value)}
                   required={!token}
-                  aria-describedby="source-secret-hint"
                   autoComplete="section-source-access new-password"
                 />
 
-                <small id="source-secret-hint">{type === 'proxmox' ? t('The value saved at token issuance; not the user password.', 'Секрет, полученный при создании токена.') : t('Separate password for this host’s account.', 'Отдельный пароль пользователя на этом хосте.')}</small>
               </div>
             </div>)}
-            <details className="source-access-help"><summary>{t('If access is blocked by policy','Если доступ запрещён политикой')}</summary><p>{t('The server checks every resolved address before authentication. A policy denial is not a password error. Existing deployment restrictions remain in force; Test Connection does not change them.', 'Сервер проверяет все полученные адреса до входа. Запрет политики не означает ошибку пароля. Действующие ограничения установки сохраняются; проверка подключения их не изменяет.')}</p><p>{t('For a denied public destination, use the separate permission action below the error. The server checks administrator permissions; host-managed limits may require a one-time transition by the host operator.', 'Для запрещённого публичного назначения используйте отдельное разрешение под сообщением об ошибке. Сервер проверяет права администратора; ограничения сервера могут требовать однократного перехода, выполняемого его оператором.')}</p></details>
+            <div className="connection-feedback">
+              {validation.summary}
+              {error&&connectionCode&&<ConnectionNotice code={connectionCode} language={language}/>}
+              {busy && <OperationFeedback operation={{connection:t('Checking connection and reading host information','Проверяем подключение и получаем сведения о хостах'),address:t('Checking destination','Проверяем адрес'),placement:t('Checking placement','Проверяем размещение'),registration:t('Registering source','Регистрация источника'),reconcile:t('Checking registration result','Проверяем результат добавления'),recovery:t('Source recovery in progress','Восстановление источника')}[busyAction]} phase="sending" started={started}/>}
+            </div>
+            <div className="step-actions"><button type="button" onClick={()=>navigate('/sources')}>{t('Cancel','Отмена')}</button>
             <button className="primary" disabled={busy||(managed&&!connection.verify_ssl)}>
-              {busy ? tr("Testing…") : managed?t("Create read-only account and check access","Создать УЗ и проверить доступ"):t("Continue","Продолжить")}
-            </button>
+              {busy?tr('Testing…'):t('Continue','Продолжить')} →
+            </button></div>
+            <details className="mini-access"><summary>{t('Prepare local access','Как подготовить локальный доступ')}</summary>
+              {type==='esxi'?<ol><li>{t('In ESXi Host Client open Manage → Security & users → Users.','В ESXi Host Client открой Управление → Безопасность и пользователи → Пользователи.')}</li>
+               <li>{t('Add a local user. In host permissions assign Read-only and propagate to children.','Создай пользователя. В разрешениях хоста назначь Read-only с наследованием.')}</li>
+               <li>{t('Choose Existing collector and enter the login and password.','Выбери «Уже есть доступ для сбора» и введи логин и пароль.')}</li></ol>:
+               <ol><li>{t('Under Datacenter → Permissions → Users create netbox-sync in the PVE realm.','В Datacenter → Permissions → Users создай netbox-sync в области PVE.')}</li>
+               <li>{t('Create an API token with privilege separation. Save its secret once.','Создай API-токен с разделением прав. Сохрани секрет при создании.')}</li>
+               <li>{t('Grant Sys.Audit, VM.Audit and Datastore.Audit to both the user and token on / with propagation.','Дай пользователю и токену права Sys.Audit, VM.Audit и Datastore.Audit на / с наследованием.')}</li></ol>}
+            </details>
           </fieldset>
         </form>
       ) : (
@@ -414,4 +414,22 @@ export function AddSourcePage() {
       )}
     </main>
   );
+}
+
+function ConnectionNotice({code,language}:{code:keyof typeof connectionMessages;language:string}){
+ const ru=language==='ru';
+ const tips:Record<string,string[]> = {
+  SOURCE_AUTH_FAILED:['Source rejected sign-in','Источник отклонил вход','Check the login, sign-in method and permissions.','Проверь логин, способ входа и права выбранной учётной записи.'],
+  SOURCE_TLS_FAILED:['Certificate verification failed','Сертификат не прошёл проверку','Check the hostname and trusted certificate authority.','Сверь имя хоста и доверенный центр сертификации.'],
+  SOURCE_CONNECTION_FAILED:['Source unavailable','Источник недоступен','Check DNS, network and HTTPS.','Проверь DNS, сеть и доступность HTTPS.'],
+  SOURCE_DESTINATION_DENIED:['Address denied by policy','Адрес запрещён политикой','Check allowed addresses.','Проверь допустимые адреса.']
+ };
+ const tip=tips[code];
+ const canPolicy=usePermission('policy.write');
+ return <section role="alert" tabIndex={-1} className="source-error connection-notice">
+  <strong>{tip?.[ru?1:0]??(ru?'Проверка не пройдена':'Check failed')}</strong>
+  <p>{tip?.[ru?3:2]??connectionMessages[code][ru?1:0]}</p>
+  {canPolicy&&code==='SOURCE_DESTINATION_DENIED'&&<Link to="/settings?section=destinations">{ru?'Допустимые адреса':'Allowed addresses'}</Link>}
+  <details><summary>{ru?'Подробности':'Details'}</summary><code>{code}</code></details>
+ </section>;
 }

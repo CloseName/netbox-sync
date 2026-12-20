@@ -1,3 +1,5 @@
+import {Pagination} from './primitives';
+import {RefreshControl} from './RefreshControl';
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
 import {fetchSources} from '../api/sources';
@@ -34,13 +36,17 @@ export function BySource(){
     next:s.enabled&&s.sync_enabled?d?.next_expected_at:undefined,
     to:run?runPath(run.run_id):sourcePath(s.source_instance)};
   })].filter(row=>[row.name,row.state,row.subtitle].join(' ').toLowerCase().includes(q.trim().toLowerCase()));
+ const [size,setSize]=useState(50),[current,setPage]=useState(1);
+ const page=Math.min(current,Math.ceil(rows.length/size)||1);
+ const pager=<Pagination page={page} total={rows.length} size={size} change={(k,v)=>{
+  if(k==='size'){setSize(Number(v));setPage(1)}else setPage(Number(v));window.scrollTo(0,0);
+ }}/>;
  return <>
-  <div className="runs-tools">
-   <div className="snapshot-tools"><span>{t('Checked','Данные на')} <MoscowTime date={false} value={diagnostics.data?.generated_at}/></span>
-    <button className="plain" onClick={()=>{diagnostics.refresh();sources.refresh();providers.refresh()}} disabled={sources.loading||diagnostics.loading}>{tr('Refresh')}</button>
-   </div>
-   <RunTabs journal={false}/>
-   <Search label={t('Source or result','Источник или результат')} value={q} change={setQ}/>
+  <RunTabs journal={false}/>
+  <div className="list-tools">
+   <Search label={t('Source or result','Источник или результат')} value={q} change={v=>{setQ(v);setPage(1)}}/>
+   <RefreshControl loading={sources.loading||diagnostics.loading||providers.pf.loading||providers.cloud.loading} refresh={()=>{diagnostics.refresh();sources.refresh();providers.refresh()}}/>
+   {pager}
   </div>
   <ResourceNotice resource={sources} name="Sources" retry={sources.refresh}/>
   <ResourceNotice resource={diagnostics} name="Diagnostics" retry={diagnostics.refresh}/>
@@ -48,7 +54,7 @@ export function BySource(){
   {(providers.cloud.error||providers.pf.error)&&<p role="status">{t('Some providers are unavailable','Часть источников недоступна')}</p>}
   {rows.length?<div className="scroll-region by-source" tabIndex={0} role="region" aria-label={t('By source','По источникам')}>
    <table><thead><tr><th>{tr('Source')}</th><th>{t('Last run, MSK','Последний запуск, МСК')}</th><th>{tr('Schedule')}</th><th>{t('Expected, MSK','Ожидается, МСК')}</th></tr></thead>
-    <tbody>{rows.map(row=><tr key={row.to+row.id}>
+    <tbody>{rows.slice((page-1)*size,page*size).map(row=><tr key={row.to+row.id}>
      <th scope="row"><Link to={row.to}>{row.name}</Link><small>{row.subtitle}</small></th>
      <td><Link className={'outcome '+row.level} to={row.to}>{row.state}</Link>{row.last&&<small><MoscowTime value={row.last}/></small>}</td>
      <td data-label={tr('Schedule')}>{row.schedule}</td>
@@ -56,6 +62,6 @@ export function BySource(){
     </tr>)}</tbody>
    </table>
   </div>:!sources.loading&&<p role="status">{t('No matching sources','Нет подходящих источников')}</p>}
-  <p className="table-tip">{t('Open a result to see its details. Expected times are estimates.','Нажми на результат, чтобы открыть подробности. Время следующего запуска — расчётное.')}</p>
+  <div className="list-foot">{pager}</div>
  </>;
 }

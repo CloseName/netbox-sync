@@ -190,3 +190,5 @@ function ProductObservations({products}:{products:Product[]}) {
   </div>
  </>;
 }
+
+export function saveAccountSchedule(account:string,schedule:ProviderSchedule,signal:AbortSignal){return request('/'+account+'/schedule',{schedule},signal)}

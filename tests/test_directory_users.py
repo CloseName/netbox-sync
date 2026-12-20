@@ -41,7 +41,10 @@ def test_before_first_login_role_retention_rename_removal_disable_and_outage():
     service.directory.failure=None;service.directory.rows[0]['active']=False
     sync(service,local);assert listing(service,local)['users'][0]['access_state']=='disabled'
     service.directory.rows=[];sync(service,local)
-    assert listing(service,local)['users'][0]['access_state']=='not_member'
+    assert listing(service,local)['users']==[] and listing(service,local)['total']==0
+    service.directory.rows=[dict(identity='stable-new',username='back',display_name='Back',active=True)]
+    sync(service,local)
+    assert listing(service,local)['users'][0]['role']=='operator'
     assert auth(service,local,'identity.manage')['role']=='admin'
 
 @pytest.mark.parametrize('role_name',['operator','viewer'])
@@ -79,7 +82,8 @@ def test_atomic_invalid_snapshot_pagination_role_cas_and_session_revocation():
     service.directory.rows=[dict(identity=str(i),username=f'user-{i:03}',display_name='User',active=True) for i in range(61)]
     sync(service,local)
     assert len(listing(service,local)['users'])==10
-    assert len(service.call(dict(action='ldap.users',session=local,offset=60))['users'])==2
+    last=service.call(dict(action='ldap.users',session=local,offset=60))
+    assert last['total']==61 and len(last['users'])==1
     assert service.call(dict(action='ldap.users',session=local,q='user-059'))['total']==1
 
 def test_automatic_due_sync_and_outage_do_not_disable_local_access():

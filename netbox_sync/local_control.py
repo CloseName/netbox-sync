@@ -167,7 +167,6 @@ SAFE_CODES = frozenset(
 SAFE_CODES = SAFE_CODES | frozenset(
     {
         "AUTH_REQUIRED",
-        "AUTH_REAUTH_REQUIRED",
         "AUTH_DENIED",
         "AUTH_INVALID",
         "AUTH_RATE_LIMITED",

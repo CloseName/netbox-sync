@@ -166,7 +166,8 @@ export async function fetchRunPage(
   filters: URLSearchParams,
   signal: AbortSignal,
 ): Promise<RunPage> {
-  const query = new URLSearchParams({ limit: "50" });
+  const requested=filters.get("limit");
+  const query = new URLSearchParams({limit:requested&&["10","25","50"].includes(requested)?requested:"50"});
   for (const key of [
     "source_instance",
     "source_type",

@@ -11,6 +11,7 @@ import "./styles.css";
 import "./ui/foundation.css";
 import "./ui/workspace.css";
 import "./ui/green.css";
+import "./ui/desktop.css";
 applyTheme(readTheme());
 installAuthBoundary();
 const router = createBrowserRouter([{path:"*",element:<AuthGate><BootstrapGate><Workspace><App /></Workspace></BootstrapGate></AuthGate>}]);
