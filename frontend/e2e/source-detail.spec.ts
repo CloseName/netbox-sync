@@ -106,7 +106,11 @@ for (const [suffix, title] of [
       await expect(
         page.getByRole("heading", { name: title, exact: true }),
       ).toBeVisible();
-      await expect(page.locator(".source-header-signals")).not.toContainText("Last successful sync");
+      if (suffix==="sync"||suffix==="configuration"||suffix==="schedule") {
+        await expect(page.locator(".source-header-signals")).toHaveCount(0);
+      } else {
+        await expect(page.locator(".source-header-signals")).not.toContainText("Last successful sync");
+      }
       await page.screenshot({
         path: "test-results/ui2-" + (suffix || "overview") + ".png",
         fullPage: true,
@@ -125,9 +129,7 @@ test("tabs use links and preserve shared data, edits and Back/Forward", async ({
   ).length;
   await section(page, "Schedule").focus();
   await page.keyboard.press("Enter");
-  await page
-    .getByRole("button", { name: "Edit schedule", exact: true })
-    .click();
+  await expect(page.getByRole('form',{name:'Edit schedule'})).toBeVisible();
   await page.getByLabel("Frequency", { exact: true }).selectOption("custom");
   await page.getByLabel("Custom interval").fill("73");
   await section(page, "Overview").click();
@@ -165,9 +167,7 @@ test("schedule exact value, pending duplicate protection and success", async ({
   await expect(
     page.getByText("Every 10 min 1 s", { exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Edit schedule", exact: true })
-    .click();
+  await expect(page.getByRole('form',{name:'Edit schedule'})).toBeVisible();
   await expect(page.getByLabel("Frequency", { exact: true })).toHaveValue(
     "custom",
   );
@@ -222,9 +222,7 @@ test("conflict requires explicit reload; failed reload keeps save blocked", asyn
     return route.fallback();
   });
   await page.goto("/sources/source-1/schedule");
-  await page
-    .getByRole("button", { name: "Edit schedule", exact: true })
-    .click();
+  await expect(page.getByRole('form',{name:'Edit schedule'})).toBeVisible();
   await page.getByRole("button", { name: "Save schedule" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "This schedule changed since you opened it. Reload the latest value before saving again.",
@@ -267,9 +265,7 @@ test("backend error preserves fields, hides raw details and permits deliberate r
       : route.fallback(),
   );
   await page.goto("/sources/source-1/schedule");
-  await page
-    .getByRole("button", { name: "Edit schedule", exact: true })
-    .click();
+  await expect(page.getByRole('form',{name:'Edit schedule'})).toBeVisible();
   await page.getByLabel("Frequency", { exact: true }).selectOption("7200");
   await page.getByRole("button", { name: "Save schedule" }).click();
   await expect(page.getByRole("alert")).toContainText(
@@ -287,9 +283,7 @@ for (const value of [30, 86401, 2147483647])
   test("out-of-update-range stored interval " + value, async ({ page }) => {
     await fixture(page, { interval: value });
     await page.goto("/sources/source-1/schedule");
-    await page
-      .getByRole("button", { name: "Edit schedule", exact: true })
-      .click();
+    await expect(page.getByRole('form',{name:'Edit schedule'})).toBeVisible();
     await expect(page.getByLabel("Custom interval")).toHaveValue(String(value));
     await expect(page.getByLabel("Unit", { exact: true })).toHaveValue(
       "seconds",
@@ -327,9 +321,7 @@ test("schedule save A finishing on B cannot replace B state", async ({
     });
   });
   await page.goto("/sources/source-1/schedule");
-  await page
-    .getByRole("button", { name: "Edit schedule", exact: true })
-    .click();
+  await expect(page.getByRole('form',{name:'Edit schedule'})).toBeVisible();
   await page.getByRole("button", { name: "Save schedule" }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
   await page.getByRole("link", { name: "Back to sources" }).click();
@@ -464,9 +456,7 @@ for (const width of [1440, 1280, 1024, 768])
         page.getByRole("heading", { name: "Source 001", exact: true }),
       ).toBeVisible();
       if (suffix === "schedule")
-        await page
-          .getByRole("button", { name: "Edit schedule", exact: true })
-          .click();
+        await expect(page.getByRole('form',{name:'Edit schedule'})).toBeVisible();
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -585,9 +575,7 @@ test("enable automatic sync with exact custom minutes and preserve expectations"
 }) => {
   const { calls } = await fixture(page, { off: true, interval: 601 });
   await page.goto("/sources/source-1/schedule");
-  await page
-    .getByRole("button", { name: "Edit schedule", exact: true })
-    .click();
+  await expect(page.getByRole('form',{name:'Edit schedule'})).toBeVisible();
   await page
     .getByRole("checkbox", { name: "Automatic sync", exact: true })
     .check();
@@ -676,7 +664,7 @@ test('placement requires review, preserves source fields and never retries uncer
   if(route.request().method()==='PATCH'){writes.push(route.request().postDataJSON());return route.abort('connectionfailed');}
   return route.fulfill({json:{source_instance:'source-1',revision:'b'.repeat(64),discovery_id:'11111111-1111-4111-8111-111111111111',preview:previewResult.preview,references,host_types:{'host-a':catalogRow('device_type')}}});
  });
- await page.goto('/sources/source-1/configuration');
+ await page.goto('/sources/source-1/configuration');await page.locator('.setting-placement').click();
  await page.getByRole('button',{name:'Edit placement',exact:true}).click();
  const editor=page.locator('section').filter({has:page.getByRole('heading',{name:'Source placement',exact:true})}).last();
  await expect(editor.getByLabel('Display name',{exact:true})).toHaveCount(0);
@@ -705,7 +693,7 @@ for(const language of ['en','ru'])test(`explicit VRF mapping review ${language}`
   if(r.request().method()==='PATCH'){writes.push(r.request().postDataJSON());return r.fulfill({json:{}});}
   return r.fulfill({json:{revision:'b'.repeat(64),discovery_id:'11111111-1111-4111-8111-111111111111',preview:previewResult.preview,references,host_types:{'host-a':catalogRow('device_type')},network_scope_rules:[]}});
  });
- await page.goto('/sources/source-1/configuration');await setLanguage(page,language);
+ await page.goto('/sources/source-1/configuration');await page.locator('.setting-network').click();await setLanguage(page,language);
  await page.setViewportSize({width:390,height:900});
  const ru=language==='ru';
  await page.getByRole('button',{name:ru?'Изменить сопоставления':'Edit placement',exact:true}).click();

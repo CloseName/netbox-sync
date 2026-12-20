@@ -260,15 +260,15 @@ test("mixed operation counts, default filters and exact two-way diff", async ({
     .getByRole("combobox", { name: "Action", exact: true })
     .selectOption("NO_CHANGE");
   await expect(
-    page.getByText("105 rows in this view · showing first 50"),
+    page.getByText("1–50 of 105"),
   ).toBeVisible();
   await page.screenshot({
     path: "test-results/ui3-unchanged.png",
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Show 50 more rows" }).click();
+  await page.getByRole("button", { name: "Next",exact:true }).click();
   await expect(
-    page.getByText("105 rows in this view · showing first 100"),
+    page.getByText("51–100 of 105"),
   ).toBeVisible();
 });
 test("blocked defaults to Attention and never opens confirmation", async ({
@@ -734,4 +734,25 @@ test('lost response reconciles exact accepted run without resubmission', async (
   await expect(page.getByRole('heading',{name:'Sync completed',exact:true})).toBeVisible({timeout:12000});
   await expect(page.getByText('Inventory synchronized with network observations. Disputed address or MAC assignments remain incomplete; review the NetBox interfaces.',{exact:true})).toBeVisible();
   expect(submissions).toBe(1);
+});
+
+test('large plan keeps rows in view and full totals legible after filtering',async ({page})=>{
+  const items=Array.from({length:1000},(_,i)=>row(i%3?'UPDATE':'CREATE',{name:'guest-'+i,external_id:'vm-'+i,matched_object_id:i%3?i:null}));
+  await page.setViewportSize({width:1366,height:768});
+  const writes=await fixture(page,plan(items));
+  await build(page);
+  await page.evaluate(()=>window.scrollTo(0,0));
+  const third=page.locator('.diff-rows .plan-row').nth(2);
+  await expect(third).toBeInViewport({ratio:1});
+  await page.locator('.plan-review input[type=search]').fill('guest-999');
+  await page.getByRole('button',{name:'Review and confirm sync'}).click();
+  const dialog=page.getByRole('dialog');
+  for(const width of [1280,1366,1920]){
+    await page.setViewportSize({width,height:768});
+    await expect(dialog.locator('.sync-summary dd').first()).toHaveText('1000');
+    expect(await dialog.locator('.sync-summary dd').evaluateAll(nodes=>nodes.every(el=>el.clientHeight<=Math.ceil(parseFloat(getComputedStyle(el).lineHeight)) && el.scrollWidth<=el.clientWidth+1))).toBe(true);
+    await expect(dialog.locator('tbody')).toContainText('334');
+    await expect(dialog.locator('tbody')).toContainText('666');
+  }
+  expect(writes.filter(w=>w.path.endsWith('/sync'))).toEqual([]);
 });

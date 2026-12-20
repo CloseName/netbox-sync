@@ -26,7 +26,6 @@ CODES = (
     frozenset(
         {
             "AUTH_REQUIRED",
-            "AUTH_REAUTH_REQUIRED",
             "AUTH_DENIED",
             "AUTH_INVALID",
             "AUTH_RATE_LIMITED",
@@ -181,51 +180,6 @@ class AuthPolicy(DirectoryAuth):
         self.state["sessions"][digest(token)] = {"issued": self.now, "last_seen": self.now, "expires": self.now + 28800}
         return {"session": token, "max_age": 28800}
 
-    def reauthenticate(self, token, principal, password):
-        """Confirm the current identity only; do not extend the session lifetime."""
-        password = bounded(password, 256)
-        key = digest(token)
-        if principal["provider"] == "ldap":
-            from .ldap_directory import DirectoryError
-
-            attempts = [at for at in self.state.get("ldap_attempts", []) if at > self.now - 300]
-            if len(attempts) >= 20:
-                raise AuthError("AUTH_RATE_LIMITED")
-            attempts.append(self.now)
-            self.state["ldap_attempts"] = attempts
-            saved = self.state["ldap"]
-            try:
-                user = self.directory.call(
-                    saved["config"],
-                    self.auth_secrets.read(saved["secret_key"]),
-                    "login",
-                    username=principal["username"],
-                    password=password,
-                )
-                if user.get("identity") != principal["identity"] or not user.get("active"):
-                    raise DirectoryError("LDAP_ACCESS_DENIED")
-            except DirectoryError as exc:
-                self.event("reauth.denied", principal["id"])
-                raise AuthError("AUTH_INVALID" if exc.code == "LDAP_ACCESS_DENIED" else exc.code) from None
-            except Exception:
-                raise AuthError("AUTH_UNAVAILABLE") from None
-            attempts.pop()
-            value = self.state["ldap_sessions"][key]
-        else:
-            self.throttle()
-            try:
-                valid = PASSWORDS.verify(self.state["principal"]["password_hash"], password)
-            except (VerificationError, InvalidHashError):
-                valid = False
-            if not valid:
-                self.event("reauth.denied", principal["id"])
-                raise AuthError("AUTH_INVALID")
-            self.state["attempts"] = []
-            value = self.state["sessions"][key]
-        value["confirmed_at"] = self.now
-        self.event("reauth.confirmed", principal["id"])
-        return {"confirmed": True}
-
     def effective(self):
         """Combine root-selected policy with inherited restrictions without widening its ceiling."""
         state = self.state
@@ -328,9 +282,8 @@ class AuthPolicy(DirectoryAuth):
         return self.issue_session()
 
     def _update_policy(self, payload, token, actor):
-        """Apply an idempotent policy change after permission and recent-auth checks."""
+        """Apply an idempotent policy change after session and permission checks."""
         self.session(token, "policy.write")
-        self.recent(token)
         if self.state["mode"] != "managed" or self.state["ceiling"] != "public-ipv4":
             raise AuthError("POLICY_HOST_MANAGED")
         host = bounded(payload.get("host"), 253)
@@ -449,10 +402,8 @@ class AuthPolicy(DirectoryAuth):
         return self._local_session_action(payload, action, token, principal)
 
     def _local_session_action(self, payload, action, token, principal):
-        """Handle reauthentication, identity disclosure and logout after session validation."""
+        """Handle identity disclosure and logout after session validation."""
         actor = principal["id"]
-        if action == "reauthenticate":
-            return self.reauthenticate(token, principal, payload.get("password"))
         if action == "authorize":
             if payload.get("audit") is True:
                 self.event("permission.checked", actor, permission=payload.get("permission"), role=principal["role"])

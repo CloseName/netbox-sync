@@ -23,7 +23,7 @@ test('Moscow calendar saves explicitly and survives reload',async({page})=>{
    return route.fulfill({json:{}});
  });
  await page.goto('/sources/source-1/schedule');
- await page.getByRole('button',{name:'Edit schedule',exact:true}).click();
+ await expect(page.getByRole('form',{name:'Edit schedule'})).toBeVisible();
  await page.getByLabel('Schedule mode').selectOption('monthly');
  await page.getByLabel('Day of month').fill('32');
  await expect(page.getByRole('button',{name:'Save schedule',exact:true})).toBeDisabled();
@@ -31,11 +31,11 @@ test('Moscow calendar saves explicitly and survives reload',async({page})=>{
  await page.getByLabel('Moscow time (MSK)').fill('18:00');
  await page.screenshot({path:test.info().outputPath('calendar-edit.png'),fullPage:true});
  await page.getByRole('button',{name:'Save schedule',exact:true}).click();
- await expect(page.getByText('Daily  · 18:00 MSK')).toBeVisible();
+ await expect(page.getByText('Daily · 18:00 MSK')).toBeVisible();
  expect(writes[0].sync_calendar).toEqual({mode:'daily',time:'18:00',timezone:'Europe/Moscow'});
  expect(writes[0].expected_sync_calendar).toBeNull();
  await page.reload();
- await expect(page.getByText('Daily  · 18:00 MSK')).toBeVisible();
+ await expect(page.getByText('Daily · 18:00 MSK')).toBeVisible();
  await expect(page.locator('time[datetime="2026-10-07T15:00:00Z"]')).toContainText('18:00');
  await page.screenshot({path:test.info().outputPath('calendar-saved.png'),fullPage:true});
 });

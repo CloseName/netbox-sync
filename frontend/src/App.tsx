@@ -1,16 +1,12 @@
 import {SettingsPage} from './pages/SettingsPage';
-import {TeamsSettings} from './pages/TeamsSettings';
-import {SourceNavigation} from './ui/SourceNavigation';
+import {ProblemCount} from './ui/Workspace';
 import {PfSensePage} from './pages/PfSensePage';
 import {DirectoryUsersPage} from './pages/DirectoryUsersPage';
 import {SessionControls,Permission,usePermission} from './AuthGate';
-import {AuthenticationSettings} from './pages/AuthenticationSettings';
-import {DestinationPolicyPage} from "./pages/DestinationPolicyPage";
 import {tr} from "./ui/i18n";
 import {useLanguage} from "./ui/language";
 import {Brand} from "./ui/Brand";
-import {SystemHealthPage} from "./pages/SystemHealthPage";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import {
   Navigate,
   Link,
@@ -25,9 +21,9 @@ import { SelectelPage } from "./pages/SelectelPage";
 import { SourcesListPage } from "./pages/SourcesListPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { RunsPage } from "./pages/RunsPage";
-import { DiagnosticsPage } from "./pages/DiagnosticsPage";
+
 import { AddSourcePage } from "./pages/AddSourcePage";
-import { breadcrumbs, navigation } from "./ui/routes";
+import { breadcrumbs } from "./ui/routes";
 import { NavIcon } from "./ui/NavIcon";
 function SourceRoute() {
   const { sourceInstance } = useParams();
@@ -56,10 +52,11 @@ export function App() {
   }, []);
   const [language] = useLanguage();
   const manageIdentity = usePermission('identity.manage');
+  const canBootstrap=usePermission("bootstrap.manage");
   const configureSources = usePermission('source.configure');
   const location = useLocation();
-  const [open, setOpen] = useState(false);
-  const navToggle = useRef<HTMLButtonElement>(null);
+
+
   const content = useRef<HTMLDivElement>(null);
   const crumbs = breadcrumbs(location.pathname);
   const sourceDetail = /^\/sources\/(?!(?:add|pfsense|selectel)(?:\/|$))[^/]+/.test(
@@ -67,9 +64,9 @@ export function App() {
   );
   useEffect(() => {
     if (!sourceDetail)
-      document.title = `${tr(breadcrumbs(location.pathname).at(-1)?.label ?? "NetBox Sync")} | NetBox Sync`;
+      document.title = `${tr(location.pathname==="/"?"Problems":breadcrumbs(location.pathname).at(-1)?.label ?? "NetBox Sync")} | NetBox Sync`;
   }, [location.pathname, sourceDetail, language]);
-  useEffect(()=>{setOpen(false);content.current?.focus();},[location.pathname]);
+  useEffect(()=>{content.current?.focus();},[location.pathname]);
   return (
     <>
       <a className="skip-link" href="#content">
@@ -79,43 +76,27 @@ export function App() {
           <Brand />
         </Link>
         <SessionControls/>
-        <button
-          ref={navToggle}
-          className="nav-toggle"
-          aria-expanded={open}
-          aria-controls="primary-nav"
-          onClick={() => setOpen(!open)}
-        >
-          {tr("Navigation")}{" "}</button>
+
       </header>
       <div className="app-layout">
         <nav
           id="primary-nav"
           aria-label={tr("Main navigation")}
-          className={`sidebar ${open ? "is-open" : ""}`}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && open) {
-              setOpen(false);
-              navToggle.current?.focus();
-            }
-          }}
+          className="sidebar"
         >
-          <p className="nav-section">{tr("Operations")}{" "}</p>
-          {navigation.map((item) => (item.to==='/sources'?<SourceNavigation key={item.to}/>:
-            <NavLink key={item.to} to={item.to} end={item.to === "/"}>
-              <NavIcon path={item.to} />
-              {item.to==='/runs'?(language==='ru'?'История запусков':'Run history'):tr(item.label)}
-            </NavLink>
-          ))}
-          {(manageIdentity||configureSources)&&<div className="nav-administration">
-            <p className="nav-section">{language==='ru'?'Управление':'Administration'}</p>
-            <NavLink to={manageIdentity?'/settings':'/settings?section=teams'}><NavIcon path="/settings"/>{language==='ru'?'Настройки':'Settings'}</NavLink>
+          <NavLink to="/" end aria-current="page" className={location.pathname==='/diagnostics'?'active':''}>
+            <NavIcon path="/"/>{tr('Problems')}<ProblemCount/>
+          </NavLink>
+          <NavLink to="/sources"><NavIcon path="/sources"/>{tr('Sources')}</NavLink>
+          <NavLink to="/runs"><NavIcon path="/runs"/>{language==='ru'?'Запуски':'Runs'}</NavLink>
+          {(manageIdentity||configureSources||canBootstrap)&&<div className="nav-administration">
             {manageIdentity&&<NavLink to="/users"><NavIcon path="/users"/>{language==='ru'?'Пользователи':'Users'}</NavLink>}
+            <NavLink to="/settings" className={location.pathname==='/system'?'active':''}><NavIcon path="/settings"/>{tr('Settings')}</NavLink>
           </div>}
-          <div className="nav-footer">NetBox Sync<span>{language==='ru'?'Инфраструктура под контролем':'Infrastructure synchronization'}</span></div>
+          <span className="side-version">NetBox Sync · v1.0 RC4</span>
         </nav>
         <div className="app-content" id="content" ref={content} tabIndex={-1}>
-          {!sourceDetail && crumbs.length>1 && location.pathname!=='/settings' && (
+          {!sourceDetail && crumbs.length>1 && !location.pathname.startsWith('/settings') && (
             <nav aria-label={tr("Breadcrumb")}>
               <ol className="breadcrumbs">
                 {crumbs.map((crumb, i) => (
@@ -143,10 +124,11 @@ export function App() {
             <Route path="/runs" element={<RunRoute />} />
             <Route path="/runs/:runId" element={<RunRoute />} />
             <Route path="/users" element={<Permission permission="identity.manage"><DirectoryUsersPage/></Permission>}/>
-            <Route path="/settings" element={!new URLSearchParams(location.search).get("section")?<SettingsPage/>:new URLSearchParams(location.search).get("section")==="teams"?<Permission permission="source.configure"><TeamsSettings/></Permission>:<Permission permission="identity.manage">{location.search.includes('section=destinations')?<DestinationPolicyPage/>:<AuthenticationSettings/>}</Permission>} />
+            <Route path="/settings" element={<SettingsPage/>}/>
+            <Route path="/settings/netbox" element={<Permission permission="bootstrap.manage"><SettingsPage/></Permission>}/>
             <Route path="/policy" element={<Navigate replace to="/settings?section=destinations"/>} />
-            <Route path="/system" element={<><Link to="/settings">{tr("Settings")}</Link><SystemHealthPage/></>} />
-            <Route path="/diagnostics" element={<DiagnosticsPage/>} />
+            <Route path="/system" element={<SettingsPage/>}/>
+            <Route path="/diagnostics" element={<Navigate replace to="/"/>} />
             <Route
               path="*"
               element={

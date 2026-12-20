@@ -20,14 +20,16 @@ test('list scope, refresh feedback, modal close controls and teams settings',asy
  await expect(page.getByText('More filters',{exact:false})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Clear filters'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Manage teams'})).toHaveCount(0);
+ await page.locator('.registry-check summary').click();
  const before=reads;
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await expect(page.getByRole('button',{name:'Refreshing…'})).toBeVisible();
  await expect(page.locator('.refresh-control')).toContainText('Updated:');
  expect(reads).toBeGreaterThan(before);
+ await page.getByRole('button',{name:'Bulk actions',exact:true}).click();
  await page.getByRole('checkbox',{name:'Select this page',exact:true}).check();
  const open=()=>page.getByRole('button',{name:'Set schedule',exact:true}).click();
- await open();const dialog=page.getByRole('dialog');
+ await open();const dialog=page.locator('.bulk-picker dialog[open]');
  await expect(dialog.getByRole('option',{name:'Weekly',exact:true})).toHaveCount(1);
  await dialog.getByRole('heading').click();await expect(dialog).toBeVisible();
  await dialog.evaluate(el=>el.scrollTop=el.scrollHeight);
@@ -35,6 +37,7 @@ test('list scope, refresh feedback, modal close controls and teams settings',asy
  await dialog.getByRole('button',{name:'Close',exact:true}).click();await expect(dialog).toHaveCount(0);
  await open();await page.mouse.click(5,5);await expect(dialog).toHaveCount(0);
  await open();await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
+ await page.keyboard.press('Escape');
  fail=true;await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await expect(page.locator('.refresh-control')).toContainText('Refresh failed');
  await page.goto('/settings?section=teams');

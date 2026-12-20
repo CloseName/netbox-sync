@@ -246,7 +246,7 @@ for (const theme of themes)
           ["/sources/source-1/schedule", "schedule"],
           ["/sources/source-1/diagnostics", "source-diagnostics"],
           ["/sources/source-1/configuration", "configuration"],
-          ["/runs", "runs"],
+          ["/runs?view=journal", "runs"],
           ["/runs/" + runId, "run-detail"],
           ["/diagnostics", "diagnostics-healthy"],
           ["/sources/add", "add-source"],
@@ -308,7 +308,7 @@ for (const theme of themes)
           fullPage: true,
         });
         f.state.empty = true;
-        await page.goto("/runs");
+        await page.goto("/runs?view=journal");
         await expect(
           page.getByText("No runs have been recorded yet."),
         ).toBeVisible();
@@ -424,23 +424,17 @@ test("keyboard operator journey navigates attention, tabs, plan, dialog and resu
     page.getByRole("heading", { name: "Sync completed", exact: true }),
   ).toBeVisible();
 });
-test("narrow navigation supports Escape and route focus without trapping sidebar", async ({
+test("narrow navigation supports route focus without trapping sidebar", async ({
   page,
 }) => {
   await fixture(page);
   await page.setViewportSize({ width: 768, height: 500 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Navigation", exact: true }).click();
+
   const link = page
     .getByRole("navigation", { name: "Main navigation" })
-    .getByRole("link", { name: "Run history", exact: true });
-  await link.focus();
-  await page.keyboard.press("Escape");
-  await expect(
-    page.getByRole("button", { name: "Navigation", exact: true }),
-  ).toBeFocused();
-  await expect(link).toBeHidden();
-  await page.getByRole("button", { name: "Navigation", exact: true }).click();
+    .getByRole("link", { name: "Runs", exact: true });
+  await expect(link).toBeVisible();
   await link.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/runs$/);
@@ -514,7 +508,7 @@ test("100+ fixtures retain bounded rendering and full source pagination", async 
   await page.goto("/sources?size=100");
   await expect(page.locator("tbody tr")).toHaveCount(100);
   await overflow(page);
-  await page.goto("/runs");
+  await page.goto("/runs?view=journal");
   await expect(page.locator(".run-table tbody tr")).toHaveCount(50);
   await page.getByRole("button", { name: "Older runs" }).click();
   await expect(page.locator(".run-table tbody tr")).toHaveCount(50);
@@ -670,8 +664,8 @@ for (const scenario of ["exact", "foreign source", "unavailable history"]) {
     if (scenario === "unavailable history") data.components.run_history.status = "UNAVAILABLE";
     await page.route("**/api/v1/diagnostics", route => route.fulfill({ json: data }));
     await page.route("**/api/v1/runs?*", route => route.fulfill({ json: { runs: [run("RUNNING")], next_cursor: null } }));
-    await page.goto("/");
-    await expect(page.locator(".overview-grid section").filter({has:page.getByRole("heading",{name:"Recent runs",exact:true})}).locator(".badge").filter({ hasText: scenario === "exact" ? "Completion unconfirmed" : "Recorded as running" })).toBeVisible();
+    await page.goto("/runs?view=journal");
+    await expect(page.locator(".run-table .badge").filter({ hasText: scenario === "exact" ? "Completion unconfirmed" : "Recorded as running" })).toBeVisible();
     await page.goto("/sources");
     const table = page.getByRole("table");
     if (scenario === "unavailable history") {
@@ -717,8 +711,8 @@ test(`Overview editorial ordinary ${lang} ${theme} ${width}`,async({page})=>{
  const ordinary=diagnostics([source(),source(2),source(3)]);ordinary.generated_at=new Date().toISOString();ordinary.sources[0].next_expected_at=new Date(Date.now()+600000).toISOString();
  await page.route('**/api/v1/diagnostics',route=>route.fulfill({json:ordinary}));
  await page.goto('/');await setLanguage(page,lang);
- await expect(page.getByRole('heading',{name:lang==='ru'?'Ближайшие запуски':'Next scheduled runs'})).toBeVisible();
- await expect(page.getByText(lang==='ru'?'Ожидаемое время: очередь или блокировка могут отложить запуск.':'Expected start times; queued or blocked runs may start later.')).toBeVisible();
- await expect(page.locator('.overview-grid').getByRole('link',{name:'Source 001',exact:true}).first()).toBeVisible();await overflow(page);
+  await page.goto('/runs');
+  await expect(page.locator('.by-source').getByRole('link',{name:'Source 001',exact:true}).first()).toBeVisible();
+ await expect(page.locator('.table-tip')).toContainText(lang==='ru'?'расчётное':'estimates');await overflow(page);
  await page.screenshot({path:`test-results/review-overview-ordinary-${lang}-${theme}-${width}.png`,fullPage:true});
 });

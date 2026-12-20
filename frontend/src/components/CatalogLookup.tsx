@@ -1,3 +1,4 @@
+import {RefreshControl} from '../ui/RefreshControl';
 import {useEffect,useId,useState,useRef} from 'react';
 import {catalog,CatalogFailure} from '../api/onboarding';
 import type {CatalogItem,CatalogPage,HostPreview} from '../api/onboarding';
@@ -44,7 +45,7 @@ export function Lookup({kind,label,value,change,language,hint='',host,onCreate,a
  {page?.count===0&&<p>{search?t('No matches. Try another search.','Совпадений нет. Измените поиск.'):t('This NetBox list is empty.','Этот справочник NetBox пуст.')}</p>}
  {(!!page?.more||offset>0)&&<div className="catalog-pagination"><button type="button" disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-20))}>{t('Previous','Назад')}</button><span>{offset+1}–{offset+(page?.items.length??0)} / {page?.count??0}</span><button type="button" disabled={!page?.more||offset>=10000} onClick={()=>setOffset(offset+20)}>{t('Next','Далее')}</button></div>}
  </>}
- <div className="catalog-actions"><button type="button" onClick={()=>setRefresh(r=>r+1)} disabled={loading}>{t('Refresh list','Обновить список')}</button>{onCreate&&<button type="button" onClick={onCreate}>{t('Create…','Создать…')}</button>}{page?.url.startsWith('https://')&&<a href={page.url} target="_blank" rel="noreferrer">{t('Open NetBox list','Открыть справочник NetBox')}</a>}</div>
+ <div className="catalog-actions"><RefreshControl loading={loading} refresh={()=>setRefresh(r=>r+1)}/>{onCreate&&<button type="button" onClick={onCreate}>{t('Create…','Создать…')}</button>}{page?.url.startsWith('https://')&&<a href={page.url} target="_blank" rel="noreferrer">{t('Open NetBox list','Открыть справочник NetBox')}</a>}</div>
  <button type="button" onClick={close}>{t('Close list','Закрыть список')}</button>
  </div>}
  </section>;

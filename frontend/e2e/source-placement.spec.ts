@@ -126,7 +126,7 @@ async function editPlacement(page:any,lang='en'){
   if(route.request().method()!=='GET'){saves++;return route.fulfill({status:409,json:{}});}
   return route.fulfill({json:{revision:'fixture-revision',discovery_id:'fixture-discovery',preview:previewResult.preview,references:Object.fromEntries(['site','cluster','platform','device_role','cluster_type'].map(k=>[k,catalogRow(k)])),host_types:{'host-a':catalogRow('device_type')}}});
  });
- await page.goto('/sources/source-1/configuration');await setLanguage(page,lang);
+ await page.goto('/sources/source-1/configuration');await page.locator('.setting-placement').click();await setLanguage(page,lang);
  await page.getByRole('button',{name:lang==='ru'?'Изменить сопоставления':'Edit placement',exact:true}).click();
  const platform=page.getByRole('combobox',{name:lang==='ru'?'Платформа (Platform)':'Platform',exact:true});
  await platform.click();

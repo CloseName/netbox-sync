@@ -1,67 +1,59 @@
-import {uiBuildId} from "../ui/build";
-import {exactTime} from "../ui/format";
-import {tr} from "../ui/i18n";
-import { useEffect, useState } from 'react';
-import { fetchHealth } from '../api/health';
-import { StatusBadge } from '../components/StatusBadge';
-import type { ComponentName, SystemHealth } from '../types/health';
+import {useEffect,useState} from 'react';
+import {fetchHealth} from '../api/health';
+import {fetchDiagnostics} from '../api/diagnostics';
+import {useLanguage} from '../ui/language';
+import {RefreshControl} from '../ui/RefreshControl';
 
-const labels: Record<ComponentName, string> = {
-  api: 'API', application: 'Application', database: 'PostgreSQL', registry: 'Source registry', netbox: 'NetBox',
-};
-
-export function SystemHealthPage() {
-  const [health, setHealth] = useState<SystemHealth | null>(null);
-  const [error, setError] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [revision, setRevision] = useState(0);
-  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
-    setLoading(true);
-    setError(false);
-    fetchHealth(controller.signal)
-      .then((result) => {
-        if (active) { setHealth(result); setCheckedAt(new Date()); }
-      })
-      .catch(() => { if (active) { setError(true); setHealth(null); } })
-      .finally(() => { window.clearTimeout(timeout); if (active) setLoading(false); });
-    return () => { active = false; controller.abort(); window.clearTimeout(timeout); };
-  }, [revision]);
-
-  return <section>
-    <div className="page-heading">
-      <div><p className="eyebrow">{tr("SYSTEM OVERVIEW")}{" "}</p><h2>{tr("System health")}{" "}</h2>
-        <p className="intro">{tr("A read-only view of the NetBox Sync application and its dependencies.")}{" "}</p></div>
-      <button onClick={() => setRevision((value) => value + 1)} disabled={loading}>
-        {loading ? tr("Checking…") : tr("Refresh health")}
-      </button>
-    </div>
-    <section className="overview" aria-live="polite" aria-busy={loading}>
-      <div><span className="eyebrow">{tr("OVERALL READINESS")}{" "}</span>
-        <h2>{error ? tr("Unable to reach health API") : loading ? tr("Checking system health") : tr("Application readiness")}</h2>
-        <p>{error ? tr("No current status is available. Check the API connection and try again.")
-          : tr("Readiness does not indicate the outcome of a synchronization run.")}</p></div>
-      {!loading && !error && health && <StatusBadge status={health.status} />}
-      {error && <span className="status status-unavailable" role="alert">{tr("API unavailable")}{" "}</span>}
-    </section>
-    {health && !error && <section className="components" aria-label={tr("Component health")}>
-      {(Object.keys(labels) as ComponentName[]).map((name) => {
-        const component = health.components[name];
-        return <article className="component" key={name}>
-          <div className="component-heading"><h3>{tr(labels[name])}</h3><StatusBadge status={component.status} /></div>
-          <p>{tr(component.message)}</p>
-          {component.error_code && <code>{component.error_code}</code>}
-        </article>;
-      })}
-    </section>}
-    <details><summary>{tr("Frontend build")}</summary><code>{uiBuildId}</code><p>{tr("Compare this identifier with the page metadata to identify the delivered frontend. It is a content fingerprint, not a Git commit.")}</p></details>
-    <footer className="page-footer">
-      <span>{checkedAt && !error ? `${tr("Last successful response:")} ${exactTime(checkedAt.toISOString())}` : tr("No successful response yet")}</span>
-      <span>{tr("Source authentication and discovery are not performed.")}{" "}</span>
-    </footer>
-  </section>;
+type Result={status:string;note?:string};
+export function SystemHealthPage(){
+ const [lang]=useLanguage(),t=(en:string,ru:string)=>lang==='ru'?ru:en;
+ const [revision,setRevision]=useState(0),[states,setStates]=useState<Record<string,Result>>({});
+ const labels:Record<string,string>={api:'API',application:t('Application','Приложение'),database:'PostgreSQL',registry:t('Source registry','Реестр источников'),netbox:t('NetBox configuration','Настройки NetBox'),run_history:t('Run history','История запусков'),discovery_worker:t('Inventory collection','Сбор инвентаря'),apply_worker:t('Apply plan','Применение плана'),scheduler:t('Scheduler','Планировщик')};
+ useEffect(()=>{
+  let active=true;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  const signal=controller.signal;
+  function show(key:string,status:string,note?:string){
+   if(active)setStates(old=>({...old,[key]:{status:status.toLowerCase(),note}}));
+  }
+  async function check(keys:string[],read:()=>Promise<void>){
+   try{await read()}catch{keys.forEach(k=>show(k,'unavailable','failed'))}
+  }
+  const workers=['run_history','discovery_worker','apply_worker','scheduler'] as const;
+  const core=['application','database','registry','netbox'] as const;
+  void Promise.all([
+   check(['api'],async()=>{
+    const r=await fetch('/api/v1/health',{cache:'no-store',signal});
+    if(!r.ok||!((await r.json()).status==='healthy'))throw Error();
+    show('api','healthy');
+   }),
+   check([...core],async()=>{
+    const {components}=await fetchHealth(signal);
+    for(const k of core){
+     const result=components[k];
+     show(k,result.status,k==='netbox'&&result.status==='unknown'?
+      (result.message.startsWith('Configuration present')?'configured':result.message.startsWith('Configuration incomplete')?'missing':undefined):undefined);
+    }
+   }),
+   check([...workers],async()=>{
+    const {components}=await fetchDiagnostics(signal);
+    for(const k of workers)show(k,components[k].status);
+   })
+  ]).finally(()=>clearTimeout(timer));
+  return ()=>{active=false;controller.abort();clearTimeout(timer)};
+ },[revision]);
+ const loading=Object.keys(labels).some(k=>!states[k]);
+ return <section className="rc-settings">
+  <header><h2>{t('System health','Состояние системы')}</h2><RefreshControl loading={loading} refresh={()=>{setStates({});setRevision(v=>v+1)}}/></header>
+  <div aria-live="polite">{Object.entries(labels).map(([key,label])=>{
+   const result=states[key],status=result?.status;
+   const description=!result?t('Checking','Проверяем'):result.note==='failed'?t('Check failed','Нет ответа'):
+    result.note==='configured'?t('Configured','Заданы'):result.note==='missing'?t('Incomplete','Не заполнены'):
+    status==='healthy'?t('Available','Доступно'):status==='unavailable'?t('Unavailable','Недоступно'):
+    status==='degraded'?t('Limited','Ограничено'):t('Unknown','Нет данных');
+   return <div key={key} className="health-line"><span>{label}</span>
+    <span>{description}</span><b aria-hidden="true" className={'health-dot '+(status??'loading')}>{status==='healthy'?'✓':status==='unavailable'?'×':status==='degraded'?'!':status?'–':''}</b>
+   </div>
+  })}</div>
+ </section>;
 }

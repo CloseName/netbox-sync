@@ -1,6 +1,8 @@
+import {RefreshControl} from '../ui/RefreshControl';
 import {LifecycleResolution} from '../components/LifecycleResolution';
 import {RunReconciliation} from '../components/RunReconciliation';
 import {TeamEditor} from '../components/SourceTeams';
+import {ProviderIcon} from '../ui/ProviderIcon';
 import {SourceNote} from '../components/SourceNote';
 import {usePermission, usePrincipal} from '../AuthGate';
 import {SourceMappingEditor} from '../components/SourceMappingEditor';
@@ -12,7 +14,7 @@ import { Navigate, Link, NavLink, useLocation, useParams } from "react-router-do
 import { fetchSource, SourceNotFoundError } from "../api/sources";
 import type { Source } from "../api/sources";
 import { fetchSchedule } from "../api/schedule";
-import { fetchDiagnostics } from "../api/diagnostics";
+import {useSnapshot} from "../ui/Workspace";
 import type { DiagnosticRun, Diagnostics } from "../api/diagnostics";
 import { fetchSourceRuns } from "../api/runs";
 import { useResource } from "../ui/useResource";
@@ -84,12 +86,14 @@ export function SourcesPage() {
       [sourceInstance],
     ),
   );
-  const diagnostics = useResource(fetchDiagnostics);
+  const diagnostics = useSnapshot();
   useEffect(()=>{diagnostics.refresh();},[tab]);
   const detail = source.data;
   const [removed, setRemoved] = useState<SourceLifecycle | null>(null);
   const [reviewGeneration,setReviewGeneration]=useState(0);
   const evidence = diagnosticIndex(diagnostics.data).get(sourceInstance);
+  const [section,setSection]=useState("");
+  const showProgress=useCallback(()=>setSection("remove"),[]);
   const [blockedPlan, setBlockedPlan] = useState(false);
   useEffect(()=>setBlockedPlan(false),[sourceInstance]);
   const runConcern = attention(evidence);
@@ -114,23 +118,10 @@ export function SourcesPage() {
       <nav aria-label={tr("Breadcrumb")}>
         <ol className="breadcrumbs">
           <li>
-            <Link to={from}>{tr("Back to sources")}{" "}</Link>
+            <Link to={from}><span aria-hidden="true">← </span>{tr("Back to sources")}{" "}</Link>
           </li>
-          <li>
-            {tab === "Overview" ? (
-              <span aria-current="page">{detail?.name ?? sourceInstance}</span>
-            ) : (
-              <Link to={base} state={{ from }}>
-                {detail?.name ?? sourceInstance}
-              </Link>
-            )}
-          </li>
-          {tab !== "Overview" && (
-            <li>
-              <span aria-current="page">{tr(tab)}</span>
-            </li>
-          )}
-        </ol>
+          <li className="sr-only" aria-current="page">{detail?.name??sourceInstance}</li>
+          </ol>
       </nav>
       {source.loading && !detail && (
         <LoadingState label={tr("Loading source configuration…")} />
@@ -152,28 +143,49 @@ export function SourcesPage() {
       {detail && !source.error && (
         <>
           <header className="source-header">
+            <ProviderIcon provider={detail.type}/>
             <PageHeader
               title={detail.name}
               titleAction={canConfigure ? <SourceNameEditor source={detail.source_instance} name={detail.name} onSaved={source.refresh}/> : undefined}
-              description={
-                detail.type === "proxmox" ? tr("Proxmox VE") : tr("VMware ESXi")
-              }
-              actions={
-                tab === "Overview" ? (
-                  <Link
-                    className="button primary"
-                    to={base + "/sync"}
-                    state={{ from }}
-                  >
-                    {tr("Open Sync")}{" "}</Link>
-                ) : undefined
-              }
+              description={[detail.type==="proxmox"?"Proxmox VE":"VMware ESXi",detail.address,detail.site_slug,detail.cluster_name].filter(Boolean).join(" · ")}
             />
-            <p className="muted source-identity">
-              {tr("Site")}{" "}{detail.site_slug} /{" "}
-              {detail.cluster_name}
-            </p>
-            <dl className="source-header-signals">
+            </header>
+          <nav className="source-tabs" aria-label={tr("Source sections")}>
+            {sourceTabs.filter(item=>item!=="Configuration"||canConfigure).map((item) => (
+              <NavLink
+                key={item}
+                end
+                to={
+                  base + (item === "Overview" ? "" : "/" + item.toLowerCase())
+                }
+                state={{ from }}
+              >
+                {language==="ru" && item==="Sync"?"Синхронизация":language==="ru"&&item==="Configuration"?"Настройки":tr(item === "Sync" ? "Changes" : item === "Configuration" ? "Connection" : item)}
+              </NavLink>
+            ))}
+          </nav>
+          {schedule.error && tab !== "Schedule" && (
+            <Alert>
+              {tr("Schedule unavailable.")}{" "}{" "}
+              <Link to={base + "/schedule"} state={{ from }}>
+                {tr("Open schedule to retry")}{" "}</Link>
+            </Alert>
+          )}
+          {diagnostics.error && (
+            <Alert retry={diagnostics.refresh}>
+              {tr("Diagnostics unavailable.")}{" "}{diagnostics.data && (
+                <>
+                  {" "}
+                  {tr("Could not refresh. Showing data from")}{" "}{" "}
+                  <Timestamp value={diagnostics.data.generated_at} />.
+                </>
+              )}
+            </Alert>
+          )}
+          {tab === "Overview" && (
+            <>
+              <h2 className="sr-only">{tr("Source overview")}</h2>
+             <dl className="source-header-signals">
               <div>
                 <dt>{tr("Source")}{" "}</dt>
                 <dd>
@@ -248,45 +260,18 @@ export function SourcesPage() {
                   )}
                 </dd>
               </div>
-            </dl>
-          </header>
-          <nav className="source-tabs" aria-label={tr("Source sections")}>
-            {sourceTabs.filter(item=>item!=="Configuration"||canConfigure).map((item) => (
-              <NavLink
-                key={item}
-                end
-                to={
-                  base + (item === "Overview" ? "" : "/" + item.toLowerCase())
-                }
-                state={{ from }}
-              >
-                {tr(item === "Sync" ? "Changes" : item === "Configuration" ? "Connection" : item)}
-              </NavLink>
-            ))}
-          </nav>
-          {schedule.error && tab !== "Schedule" && (
-            <Alert>
-              {tr("Schedule unavailable.")}{" "}{" "}
-              <Link to={base + "/schedule"} state={{ from }}>
-                {tr("Open schedule to retry")}{" "}</Link>
-            </Alert>
+            <div className="run-shortcut"><dt className="sr-only">{tr('Runs')}</dt><dd><Link to={base+'#runs'} state={{from}}>{language==='ru'?'История запусков':'Run history'} →</Link></dd></div></dl>
+
+            </>
           )}
-          {diagnostics.error && (
-            <Alert retry={diagnostics.refresh}>
-              {tr("Diagnostics unavailable.")}{" "}{diagnostics.data && (
-                <>
-                  {" "}
-                  {tr("Could not refresh. Showing data from")}{" "}{" "}
-                  <Timestamp value={diagnostics.data.generated_at} />.
-                </>
-              )}
-            </Alert>
-          )}
+          <div hidden={tab !== "Sync" && tab !== "Overview"}>
+            <SourceSync overview={tab==="Overview"} onPlanBlocked={setBlockedPlan} onRunChange={diagnostics.refresh} detail={detail} active={tab === "Sync"} latestRunFinishedAt={evidence?.latest_run?.finished_at ?? undefined} />
+          </div>
+
           {tab === "Overview" && (
             <>
-              <h2>{tr("Source overview")}{" "}</h2>
               <SourceNote key={detail.source_instance} source={detail.source_instance} />
-              <div className="source-panels">
+              <details className="overview-extra"><summary>{language==='ru'?'Сведения об источнике':'Source information'}</summary><div className="source-panels">
                 <section className="source-panel"><h3>{language==='ru'?'Сервер':'Server'}</h3><p>{detail.address}</p><details><summary>{tr("Technical details")}</summary><code>{detail.source_instance}</code></details></section>
                 <section className="source-panel">
                   <h3>{tr("Schedule summary")}{" "}</h3>
@@ -331,13 +316,10 @@ export function SourcesPage() {
                   <Link to={base + "/diagnostics"} state={{ from }}>
                     {tr("View source diagnostics")}{" "}</Link>
                 </section>
-              </div>
+              </div></details>
             </>
           )}
           {/* Keep local operations and edits mounted across tabs; the route wrapper remounts by source identity. */}
-          <div hidden={tab !== "Sync"}>
-            <SourceSync onPlanBlocked={setBlockedPlan} onRunChange={diagnostics.refresh} detail={detail} active={tab === "Sync"} latestRunFinishedAt={evidence?.latest_run?.finished_at ?? undefined} />
-          </div>
           <div hidden={tab !== "Schedule"}>
             <SourceSchedule
               instance={sourceInstance}
@@ -348,20 +330,16 @@ export function SourcesPage() {
             />
           </div>
           {tab === "Overview" && (
-            <SourceRuns
+            <details className="overview-extra" open={location.hash==="#runs"}><summary>{tr('Source runs')}</summary><SourceRuns
               instance={sourceInstance}
               diagnostics={diagnostics.data}
-            />
+            /></details>
           )}
           {tab === "Overview" && (
             <details id="diagnostics" className="source-panel" open={location.hash==="#diagnostics"}><summary>{tr("Source diagnostics")}</summary>
               <div className="page-heading">
                 <h2>{tr("Source diagnostics")}{" "}</h2>
-                <button
-                  disabled={diagnostics.loading}
-                  onClick={diagnostics.refresh}
-                >
-                  {tr("Refresh evidence")}{" "}</button>
+                <RefreshControl loading={diagnostics.loading} refresh={diagnostics.refresh}/>
               </div>
               {diagnostics.loading && (
                 <LoadingState label={tr("Loading evidence…")} />
@@ -445,17 +423,41 @@ export function SourcesPage() {
               </details>
             </details>
           )}
-          {(tab === "Configuration" || (tab === "Overview" && location.hash==="#configuration")) && canConfigure && (<details id="configuration" open><summary>{language==='ru'?'Настройки источника':'Source settings'}</summary>
-            <TeamEditor source={detail.source_instance}/>
-            <SourceConfiguration
-              source={detail}
-              scheduleLink={base + "/schedule"}
-            />
-            {canConfigure && <SourceMappingEditor key={detail.source_instance} source={detail.source_instance} onSaved={source.refresh}/>}
-          {canRemove && detail.type==='esxi' && <LifecycleResolution source={detail.source_instance}/>}
-          {canRemove && <RunReconciliation source={detail.source_instance} onSaved={()=>{source.refresh();schedule.refresh();diagnostics.refresh();setReviewGeneration(g=>g+1);}}/>}
-          {canRemove && <SourceLifecyclePanel key={detail.source_instance+":"+reviewGeneration} source={detail} onRemoved={setRemoved} />}
-          </details>)}
+          {(tab === "Configuration" || (tab === "Overview" && location.hash==="#configuration")) && canConfigure && (
+            <section id="configuration" className="configuration-menu" aria-label={tr("Configuration")}>
+              <h2 className="sr-only">{tr("Configuration")}</h2>
+              {[
+                ["identity",language==='ru'?'Источник и команда':'Source and team',detail.name],
+                ["placement",language==='ru'?'Размещение в NetBox':'NetBox placement',detail.cluster_name],
+                ["network",language==='ru'?'Сети и IP-адреса':'Networks and IP addresses',"IPAM"],
+                ["connection",tr("Connection"),detail.address],
+                ...(canRemove ? [["remove",language==='ru'?'Удаление источника':'Source removal',language==='ru'?'Проверить объекты':'Review objects']] : []),
+              ].map(([key,title,value])=><button key={key} type="button" className={'setting-'+key}
+                aria-expanded={section===key} aria-controls="configuration-detail"
+                onClick={()=>setSection(section===key?'':key)}>
+                <strong>{title}</strong><span>{value}</span><span aria-hidden="true">{section===key?'⌄':'›'}</span>
+              </button>)}
+              <div id="configuration-detail" hidden={!section}>
+                <div hidden={section!=='identity'}>
+                  <TeamEditor source={detail.source_instance}/>
+                  <SourceConfiguration source={detail} section="identity" scheduleLink={base+"/schedule"}/>
+                </div>
+                <div hidden={section!=='placement' && section!=='network'}>
+                  <div hidden={section!=='placement'}>
+                    <SourceConfiguration source={detail} section="placement" scheduleLink={base+"/schedule"}/>
+                  </div>
+                  <SourceMappingEditor source={detail.source_instance} network={section==='network'} onSaved={source.refresh}/>
+                </div>
+                <div hidden={section!=='connection'}>
+                  <SourceConfiguration source={detail} section="connection" scheduleLink={base+"/schedule"}/>
+                </div>
+                {canRemove && <div hidden={section!=='remove'}>
+                  {detail.type==='esxi' && <LifecycleResolution source={detail.source_instance}/>}
+                  <RunReconciliation source={detail.source_instance} onSaved={()=>{source.refresh();schedule.refresh();diagnostics.refresh();setReviewGeneration(g=>g+1);}}/>
+                  <SourceLifecyclePanel onProgress={showProgress} key={detail.source_instance+":"+reviewGeneration} source={detail} onRemoved={setRemoved} />
+                </div>}
+              </div>
+            </section>)}
         </>
       )}
     </main>
@@ -475,8 +477,7 @@ function SourceRuns({
     <section id="runs" className="source-panel">
       <div className="page-heading">
         <h2>{tr("Source runs")}{" "}</h2>
-        <button disabled={resource.loading} onClick={resource.refresh}>
-          {tr("Refresh runs")}{" "}</button>
+          <RefreshControl loading={resource.loading} refresh={resource.refresh}/>
       </div>
       <p className="muted">
         {tr("Latest 50 runs for this source. Action counts describe the recorded plan, not confirmed applied changes.")}{" "}</p>
@@ -533,10 +534,11 @@ function SourceRuns({
 }
 function SourceConfiguration({
   source: s,
-  scheduleLink,
+  scheduleLink, section,
 }: {
   source: Source;
   scheduleLink: string;
+  section: "identity"|"connection"|"placement";
 }) {
   const showEmpty = usePrincipal()?.role === "admin";
   const groups = [
@@ -576,15 +578,15 @@ function SourceConfiguration({
       [["Certificate verification", s.verify_ssl ? tr("Enabled") : tr("Disabled")]],
     ],
   ] as const;
-  const visibleGroups = groups.map(([title, fields]) => ({
+  const visibleGroups = groups.filter(([title])=>section==='identity'?title==='Identity':
+    section==='connection'?title==='TLS'||title==='Connection':title==='NetBox target'||title==='Provider mapping').map(([title, fields]) => ({
     title,
     fields: fields.filter(([, value]) => showEmpty || (value != null && String(value).trim() !== "")),
   })).filter(group => group.fields.length > 0);
   return (
     <>
-      <h2>{tr("Configuration")}{" "}</h2>
-      <p className="muted">
-        {tr("Read-only source configuration. Credentials and stable identity are protected.")}{" "}</p><p>{tr('Changing an existing connection address or credential is not yet supported in the web interface. Do not remove and recreate a source to rotate credentials.')}</p>
+      {section==='connection' && <><p className="muted">
+        {tr("Read-only source configuration. Credentials and stable identity are protected.")}{" "}</p><p>{tr('Changing an existing connection address or credential is not yet supported in the web interface. Do not remove and recreate a source to rotate credentials.')}</p></>}
       <div className="source-panels">
         {visibleGroups.map(({title, fields}) => (
           <section className="source-panel" key={tr(title)}>
@@ -600,7 +602,7 @@ function SourceConfiguration({
           </section>
         ))}
       </div>
-      <p>
+      {section==='identity' && <><p>
         <Link to={scheduleLink}>{tr("Manage automatic sync schedule")}{" "}</Link>
       </p>
       <details className="source-panel">
@@ -617,7 +619,7 @@ function SourceConfiguration({
             <dd>{s.legacy_identity_owner ? tr("Yes") : tr("No")}</dd>
           </div>
         </dl>
-      </details>
+      </details></>}
     </>
   );
 }

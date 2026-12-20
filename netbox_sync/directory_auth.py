@@ -150,16 +150,6 @@ class DirectoryAuth(DirectoryUsers):
         self.event("ldap.login", actor, role=principal["role"])
         return {"session": token, "max_age": 28800}
 
-    def recent(self, token):
-        """Require a session confirmed within the fifteen-minute administrative window."""
-        from .auth_policy import AuthError, digest
-
-        value = self.state["sessions"].get(digest(token)) or self.state.get("ldap_sessions", {}).get(digest(token))
-        if not value:
-            raise AuthError("AUTH_REQUIRED")
-        if value.get("confirmed_at", value["issued"]) + 900 <= self.now:
-            raise AuthError("AUTH_REAUTH_REQUIRED")
-
     def directory_action(self, action, payload, principal):
         """Enforce administrator and revision checks before testing or updating directory settings."""
         from .auth_policy import AuthError, digest
@@ -170,7 +160,6 @@ class DirectoryAuth(DirectoryUsers):
             return self.settings()
         if action == "roles":
             return {"roles": matrix()}
-        self.recent(token)
         if action == "ldap.revoke":
             self.state["ldap_sessions"] = {}
             self.event("ldap.sessions.revoked", principal["id"])
@@ -236,7 +225,7 @@ class DirectoryAuth(DirectoryUsers):
         if action != "ldap.save":
             raise AuthError("AUTH_DENIED")
         checked = self.state.get("ldap_test", {})
-        # Disable is always possible for a recently authenticated administrator.
+        # Disable is always possible for an authenticated administrator.
         if config["enabled"] and (
             checked.get("actor") != principal["id"]
             or checked.get("digest") != proof

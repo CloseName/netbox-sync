@@ -5,6 +5,5 @@ export async function openUserMenu(page:Page){
  if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
 }
 export async function setLanguage(page:Page,value:string){
- await openUserMenu(page);await page.getByLabel('Language / Язык').selectOption(value);
- await page.keyboard.press('Escape');
+ await page.getByLabel('Language / Язык').selectOption(value);
 }

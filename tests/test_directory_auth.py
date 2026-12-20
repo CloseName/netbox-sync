@@ -297,11 +297,10 @@ def test_http_schedule_permission_reaches_handler_only_for_operator_and_admin(ro
 
 
 @pytest.mark.parametrize('role', ['viewer', 'operator', 'admin'])
-def test_directory_reauthentication_preserves_identity_role_and_expiry(role):
+def test_directory_active_session_preserves_identity_role_and_expiry(role):
     service, local, token = configured(role)
     original=copy.deepcopy(service.state['ldap_sessions'][digest(token)])
     service.now+=901
-    assert service.call(dict(action='reauthenticate',session=token,password='fixture-user-password')) == {'confirmed':True}
     saved=service.state['ldap_sessions'][digest(token)]
     assert saved['expires']==original['expires'] and saved['issued']==original['issued']
     assert auth(service,token)['role']==role
@@ -311,15 +310,6 @@ def test_directory_reauthentication_preserves_identity_role_and_expiry(role):
     else:
         with pytest.raises(AuthError,match='AUTH_DENIED'): service.call(change)
     assert 'fixture-user-password' not in str(service.state)+str(service.audit)
-
-
-def test_directory_reauthentication_cannot_confirm_replaced_identity():
-    service,local,token=configured('admin')
-    service.directory.identity='replacement-id'
-    with pytest.raises(AuthError,match='AUTH_INVALID'):
-        service.call(dict(action='reauthenticate',session=token,password='fixture-user-password'))
-    assert 'confirmed_at' not in service.state['ldap_sessions'][digest(token)]
-    assert auth(service,local)['provider']=='local'
 
 
 @pytest.mark.parametrize('role', ['viewer', 'operator', 'admin'])

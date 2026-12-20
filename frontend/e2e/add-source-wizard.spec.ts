@@ -319,7 +319,7 @@ for(const provider of ['esxi','proxmox'])test(`wizard removal and fresh generati
  const server=await fixture(page,'admin',provider,'','00000000-0000-0000-0000-ac1f6be2c4da');
  async function add(){await connect(page,provider);await placement(page);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('button',{name:'Add source',exact:true}).click();await expect(page).toHaveURL(/\/sources$/);return server.registered.source_instance;}
  const first=await add();
- await page.goto('/sources/'+first+'/configuration');
+ await page.goto('/sources/'+first+'/configuration');await page.locator('.setting-remove').click();
  await page.getByRole('button',{name:'Remove Source',exact:true}).click();
  await page.getByRole('dialog').getByRole('button',{name:'Confirm removal',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Source and its NetBox objects deleted'})).toBeVisible();
@@ -334,7 +334,7 @@ test('malformed lifecycle review does not crash source configuration',async({pag
  await page.route('**/api/v1/sources/lifecycle-review',route=>route.fulfill({json:{}}));
  const existing={...source(),type:'esxi'};
  await page.route('**/api/v1/sources/source-1',route=>route.fulfill({json:existing}));
- await page.goto('/sources/source-1/configuration');
+ await page.goto('/sources/source-1/configuration');await page.locator('.setting-remove').click();
  await expect(page.getByRole('alert').filter({hasText:'Lifecycle review is unavailable'})).toBeVisible();
  await expect(page.getByText('Unexpected Application Error!',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('heading',{name:existing.name,exact:true})).toBeVisible();

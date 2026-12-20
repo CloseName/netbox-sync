@@ -34,8 +34,7 @@ Sessions are opaque 32-byte random handles, hashed server-side, with an eight-ho
 absolute and 30-minute idle timeout; at most 32 active sessions. Login issues a
 new handle. Cookie: `__Host-netbox-sync-session`, Secure, HttpOnly, SameSite=Lax,
 Path=/, no Domain. See [OWASP sessions](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
-Policy changes additionally require a login within 15 minutes. Sign in again if
-required; no policy request or other write is automatically repeated.
+Policy changes use the active session. Session expiry, CSRF, permissions and revision checks still apply. No write is automatically repeated.
 
 `logout` revokes that session. Root `revoke` revokes all sessions and pending probe
 receipts. Root `recover` disables the principal immediately, revokes sessions and
@@ -88,7 +87,7 @@ valid Origin, ingress headers or READY do not confer permissions.
 | POST auth/login, auth/enroll | Public entry with Origin/CSRF, rate limit and credential/invitation checks |
 | GET auth/me; POST auth/logout | Active session (`source.read` in this admin-only stage) |
 | GET policy | policy.read |
-| POST policy | policy.write; worker independently rechecks session and recent login |
+| POST policy | policy.write; worker independently rechecks session and permission |
 | GET system/health, version, diagnostics | diagnostics.read |
 | GET runs, runs/{id} | run.read |
 | GET sources, source detail/schedule/operations/lifecycle | source.read |

@@ -1,3 +1,4 @@
+import {Pagination} from '../ui/primitives';
 import {useLanguage} from '../ui/language';
 import {readablePlanItem,planReason,planParent,changedObjectCount,observationRefreshOnly} from '../ui/plan';
 import {hasChanges,emptyPlanLabel} from '../ui/plan';
@@ -17,13 +18,32 @@ import {
 } from "../ui/plan";
 import type { PlanView } from "../ui/plan";
 import { Badge, Timestamp } from "../ui/primitives";
+export function OperationTotals({plan}:{plan:SyncPlan}) {
+  const [language]=useLanguage();
+  const grouped=new Map<string,{create:number;update:number}>();
+  for (const item of plan.items) {
+    if ((item.action!=='CREATE' && item.action!=='UPDATE') || observationRefreshOnly(item)) continue;
+    const counts=grouped.get(item.object_kind) ?? {create:0,update:0};
+    if (item.action==='CREATE') counts.create++;
+    else counts.update++;
+    grouped.set(item.object_kind,counts);
+  }
+  if(!grouped.size || plan.conflicts?.length) return null;
+  return <div className="operation-totals"><table>
+    <thead><tr><th>{language==='ru'?'Объекты':'Objects'}</th><th>{tr('Create')}</th><th>{tr('Update')}</th></tr></thead>
+    <tbody>{Array.from(grouped,([kind,counts])=><tr key={kind}>
+      <th scope="row">{tr(kindLabel(kind))}</th><td>{counts.create}</td><td>{counts.update}</td>
+    </tr>)}</tbody>
+  </table></div>;
+}
+
 export function PlanSummary({ plan }: { plan: SyncPlan }) {
   const [language]=useLanguage();
   if(plan.conflicts?.length)return <p role="status">{language==='ru'?'Подсчёт изменений не завершён: план заблокирован.':'Change calculation is incomplete: the plan is blocked.'}</p>;
   const refreshes = plan.items.filter(observationRefreshOnly).length;
   const counts = planCounts(plan.items.filter(item=>!observationRefreshOnly(item)));
   return (
-    <dl className="sync-summary"><div><dt>{tr("Unique changed objects")}</dt><dd>{changedObjectCount(plan.items)}</dd></div>
+    <dl className="sync-summary"><div><dt>{language==='ru'?'Объектов к записи':tr("Unique changed objects")}</dt><dd>{changedObjectCount(plan.items)}</dd></div>
       {Object.entries(counts)
         .filter(
           ([action, n]) =>
@@ -32,7 +52,7 @@ export function PlanSummary({ plan }: { plan: SyncPlan }) {
         )
         .map(([action, count]) => (
           <div key={action}>
-            <dt>{tr(countLabels[action as keyof typeof countLabels])}</dt>
+            <dt>{(language==='ru' && ({CREATE:'Создать',UPDATE:'Обновить',REVIEW_REQUIRED:'Проверить',BLOCKED:'Блокируют'} as Record<string,string>)[action]) || tr(countLabels[action as keyof typeof countLabels])}</dt>
             <dd>{count}</dd>
           </div>
         ))}
@@ -44,13 +64,14 @@ export function PlanReview({
   plan,
   received,
   previous,
-  toolbar,
+  toolbar, footer,
   executionBlocked = false,
 }: {
   plan: SyncPlan;
   received: string;
   previous: boolean;
   toolbar?: ReactNode;
+  footer?: ReactNode;
   executionBlocked?: boolean;
 }) {
   const [language]=useLanguage(),t=(en:string,ru:string)=>language==='ru'?ru:en;
@@ -62,16 +83,18 @@ export function PlanReview({
   const [action, setAction] = useState(""),
     [kind, setKind] = useState(""),
     [search, setSearch] = useState("");
-  const [limit, setLimit] = useState(50);
+  const [page,setPage]=useState(1),[size,setSize]=useState(50);
+  const changes = planCounts(plan.items.filter(item=>!observationRefreshOnly(item)));
   const rows = filterPlan(plan.conflicts?.length?plan.items.filter(item=>item.action!=='BLOCKED'):plan.items, view, action, kind, search);
-  const groups=rows.slice(0,limit).reduce((map,item)=>{const name=planParent(item,plan.items)||readablePlanItem(item,plan.items).name;map.set(name,[...(map.get(name)??[]),item]);return map;},new Map<string,SyncPlanItem[]>());
+  const current=Math.max(1,Math.min(page,Math.ceil(rows.length/size)));
+  const groups=rows.slice((current-1)*size,current*size).reduce((map,item)=>{const name=planParent(item,plan.items)||readablePlanItem(item,plan.items).name;map.set(name,[...(map.get(name)??[]),item]);return map;},new Map<string,SyncPlanItem[]>());
   return (
     <section
       className="source-panel plan-review"
       aria-labelledby="plan-review-title"
     >
       <div className="page-heading">
-        <h3 id="plan-review-title">{tr("Review plan")}{" "}</h3>
+        <h3 id="plan-review-title">{language==='ru'?'К записи':tr("Review plan")}{" "}</h3>
         <Badge
           value={{
             label: executionBlocked ? "Blocked by safety checks" : previous
@@ -83,20 +106,17 @@ export function PlanReview({
             icon: executionBlocked ? "!" : previous ? "◷" : plan.apply_allowed ? "✓" : "!",
           }}
         />
+        <PlanSummary plan={plan} />
         {toolbar}
       </div>
-      <p className="muted">
-        {tr("Plan received")}{" "}<Timestamp value={received} />{tr(". The plan is checked again before sync.")}{" "}</p>
-      <PlanSummary plan={plan} />
-      {plan.items.some(observationRefreshOnly) && <p className="muted">{tr('Observation time alone does not enable manual sync. The date is saved when synchronizing content changes.')} <button onClick={()=>{setView('Observation time');setAction('');setKind('');setSearch('');setLimit(50);}}>{tr('Show observation time updates')}</button></p>}
+
+      {plan.items.some(observationRefreshOnly) && <p className="muted">{tr('Observation time alone does not enable manual sync. The date is saved when synchronizing content changes.')} <button onClick={()=>{setView('Observation time');setAction('');setKind('');setSearch('');setPage(1);}}>{tr('Show observation time updates')}</button></p>}
       {plan.items.some(item=>['IP_OBSERVATION_ONLY','MAC_OBSERVATION_ONLY'].includes(item.reason_code))&&<section className="sync-attention" aria-label={t('Incomplete network assignments','Неполные сетевые назначения')}>
         <h4>{t('Some network assignments require review','Часть сетевых назначений требует проверки')}</h4>
         <p>{t('The plan saves disputed addresses, masks and MACs on NetBox interfaces as observations. It does not assign them. Existing assignments are retained.','План сохраняет спорные адреса, маски и MAC на интерфейсах NetBox как наблюдения, без назначения. Существующие назначения сохраняются.')}</p>
         <details><summary>{t('Show observations','Показать наблюдения')}</summary><ul>{plan.items.filter(item=>['IP_OBSERVATION_ONLY','MAC_OBSERVATION_ONLY'].includes(item.reason_code)).map(item=><li key={item.reason_code+item.external_id}>{item.name}<ul>{observationLines(item,t('global table','глобальная таблица')).map((line,index)=><li key={index}>{line}</li>)}</ul></li>)}</ul></details>
       </section>}
-      {!!planCounts(plan.items).UNSUPPORTED&&<button onClick={()=>{setView('Attention');setAction('UNSUPPORTED');setKind('');setSearch('');setLimit(50);}}>{tr('Show unsupported categories')}</button>}
-      {!plan.conflicts?.length&&<p className="muted">
-        {tr("Create and Update count operations, not unique objects. Other counts describe plan rows. Filters change this view only; sync submits the entire reviewed plan.")}{" "}</p>}
+      {!!planCounts(plan.items).UNSUPPORTED&&<button onClick={()=>{setView('Attention');setAction('UNSUPPORTED');setKind('');setSearch('');setPage(1);}}>{tr('Show unsupported categories')}</button>}
       {plan.items.filter(item=>policyRow(item)&&!plan.conflicts?.length).map((item, i) => (
         <p className="sync-safety" key={i}>
           {tr("Retention policy:")}{" "}{planReason(item)}
@@ -124,26 +144,32 @@ export function PlanReview({
       </section>}
       {(!plan.conflicts?.length||plan.items.some(item=>item.action!=='BLOCKED'&&!policyRow(item)))&&<>
       <div className="sync-filters">
-        <div className="view-options" role="group" aria-label={tr("Plan view")}>
+        <div className="view-options green-filters" role="group" aria-label={tr("Plan view")}>
           {(["Changes", "Attention", "Observation time", "All"] as PlanView[]).map((value) => (
-            <button
+            <Fragment key={value}><button
               key={value}
-              aria-pressed={view === value}
+              aria-pressed={view === value && !action}
               onClick={() => {
                 setView(value);
-                setLimit(50);
+                setAction("");
+                setPage(1);
               }}
             >
               {tr(value)}
             </button>
-          ))}
+          {value==='Changes'&&(['CREATE','UPDATE'] as const).map(code=><button key={code} aria-pressed={view==='Changes'&&action===code}
+            onClick={()=>{setView('Changes');setAction(code);setPage(1)}}>
+            {tr(actionLabels[code])} <small>{changes[code]}</small>
+          </button>)}
+          </Fragment>))}
         </div>
         <label>
-          {tr("Action")}{" "}<select
+          <span className="sr-only">{tr("Action")}</span><select
             value={action}
             onChange={(e) => {
               setAction(e.target.value);
-              setLimit(50);
+              if(e.target.value) setView('All');
+              setPage(1);
             }}
           >
             <option value="">{tr("All actions")}{" "}</option>
@@ -155,11 +181,11 @@ export function PlanReview({
           </select>
         </label>
         <label>
-          {tr("Object kind")}{" "}<select
+          <span className="sr-only">{tr("Object kind")}</span><select
             value={kind}
             onChange={(e) => {
               setKind(e.target.value);
-              setLimit(50);
+              setPage(1);
             }}
           >
             <option value="">{tr("All kinds")}{" "}</option>
@@ -177,33 +203,36 @@ export function PlanReview({
           </select>
         </label>
         <label>
-          {tr("Search plan")}{" "}<input
+          <span className="sr-only">{tr("Search plan")}</span><input placeholder={t('Object, field or value','Объект, поле или значение')}
             type="search"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
-              setLimit(50);
+              setPage(1);
             }}
           />
         </label>
+        <div className="registry-actions"><small className="sr-only">{rows.length} {tr("rows in this view")}</small><Pagination page={current} total={rows.length} size={size} change={(key,value)=>{if(key==='page')setPage(Number(value));else{setSize(Number(value));setPage(1);}}}/></div>
       </div>
-      <p>
-        {rows.length} {tr("rows in this view")}{" "}{rows.length > limit ? ` · ${tr("Showing first")} ${limit}` : ""}
-      </p>
       {!rows.length && (
         <p>{tr("No rows in this view. Review the summary or choose All.")}{" "}</p>
       )}
-      <div className="plan-rows">
+      <div className="plan-rows diff-rows" key={JSON.stringify([current,view,kind,action,search,size])} tabIndex={0}>
+        {!!rows.length&&<div className="grid-heading"><span>{tr("Action")}</span><span>{t("Object","Объект")}</span><span>{t("Field","Поле")}</span><span>{tr("NetBox before")}</span><span>{tr("Proposed")}</span></div>}
         {[...groups].map(([parent,items])=><Fragment key={parent}>{(items.length>1||planParent(items[0],plan.items))&&<h4>{parent}</h4>}{items.map((item) => (
           <PlanRow key={plan.items.indexOf(item)} item={readablePlanItem(item, plan.items)} raw={item} />
         ))}</Fragment>)}
       </div>
-      {rows.length > limit && (
-        <button onClick={() => setLimit(limit + 50)}>{tr("Show 50 more rows")}{" "}</button>
-      )}
+
       </>}
+      <div className="review-footer">
+        <p>{t("Filters affect only this view. Sync submits the entire reviewed plan.","Фильтры меняют только просмотр. Подтверждается весь план.")}</p>
+        {footer}
+      </div>
       <details className="sync-technical">
         <summary>{tr("Plan technical details")}{" "}</summary>
+        <p>{tr("Plan received")}{" "}<Timestamp value={received} />{tr(". The plan is checked again before sync.")}</p>
+        <p>{tr("Create and Update count operations, not unique objects. Other counts describe plan rows. Filters change this view only; sync submits the entire reviewed plan.")}</p>
         <dl className="source-facts">
           {Object.entries({
             Digest: plan.digest,
@@ -240,18 +269,21 @@ function PlanRow({ item,raw }: { item: SyncPlanItem;raw:SyncPlanItem }) {
   const reason=refreshOnly?tr('Only hardware observation time differs; hardware content is unchanged.'):replacing?(language==='ru'?'VM пересоздана. Обновим существующую карточку, сохранив её ID.':'VM recreated. Update its existing card and retain its ID.'):
     recreated?(language==='ru'?'Имя занято сохранённой VM. Только эта машина пропущена; остальные могут синхронизироваться.':'Name belongs to a retained VM. Only this VM is skipped; other objects can synchronize.'):planReason(item);
   const fields = managedFields(item);
+  const preview=fields.find(field=>field.before.provided!==field.after.provided||fieldText(field.before)!==fieldText(field.after))??fields[0];
   return (
     <details className={"plan-row plan-" + item.action.toLowerCase()}>
       <summary>
+        <Badge value={refreshOnly ? {label:"Observation time update",tone:"neutral",icon:"◷"} : actionStatus(item.action)} />
         <span className="plan-object">
           <strong>{item.name}</strong>
           <span className="muted">{tr(kindLabel(item.object_kind))}</span>
         </span>
-        <Badge value={refreshOnly ? {label:"Observation time update",tone:"neutral",icon:"◷"} : actionStatus(item.action)} />
-        <span className="plan-reason">{reason}</span>
-        <span className="muted">{tr("Details")}{" "}</span>
+        {preview&&!refreshOnly?<><span>{language==='ru'?({memory:'Память',vcpus:'vCPU',name:'Имя',size:'Размер',status:'Состояние',description:'Описание'} as Record<string,string>)[preview.field]??preview.field:preview.field}{fields.length>1&&' +'+(fields.length-1)}</span>
+        <span className="before"><i>{tr("NetBox before")} </i>{preview.before.provided?fieldText(preview.before):'—'}</span>
+        <span className="after"><i>{tr("Proposed")} </i>{preview.after.provided?fieldText(preview.after):'—'}</span></>:<span className="plan-reason">{reason}</span>}
       </summary>
       <div className="plan-row-body">
+        {!!fields.length&&!refreshOnly&&<p className="plan-reason">{reason}</p>}
         {replacing && <section aria-label={language==='ru'?'Замена пересозданной VM':'Recreated VM replacement'}>
           <p>{language==='ru'?'Карточка NetBox':'NetBox card'}: {typeof cardUrl==='string' && /^https?:\/\//i.test(cardUrl)?<a href={cardUrl} target="_blank" rel="noopener noreferrer">{item.name} (#{item.matched_object_id})</a>:<span>#{item.matched_object_id}</span>}</p>
           <p>{language==='ru'?'Прежний UUID':'Previous UUID'}: <code>{replacement?.old_identity?.external_id}</code><br/>{language==='ru'?'Новый UUID':'New UUID'}: <code>{item.external_id}</code></p>

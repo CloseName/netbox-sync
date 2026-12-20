@@ -1,3 +1,4 @@
+import {RefreshControl} from '../ui/RefreshControl';
 import {useState} from 'react';
 import {authRequest,usePermission} from '../AuthGate';
 import {useLanguage} from '../ui/language';
@@ -12,7 +13,7 @@ export function TeamEditor({source}:{source?:string}){
  const options=Object.values(data.data?.teams??{}).sort((a,b)=>a.name.localeCompare(b.name));
  return <section className="source-panel"><h3>{t('Responsible team','Ответственная команда')}</h3><p className="muted">{t('Ownership only: access roles and LDAP groups do not change. No notifications are sent.','Только принадлежность: роли доступа и группы LDAP не меняются. Уведомления не отправляются.')}</p>
  {data.loading&&!data.data&&<p role="status">{t('Loading teams…','Загрузка команд…')}</p>}{data.error&&<p role="alert">{t('Teams unavailable','Команды недоступны')}</p>}{error&&<p role="alert">{error}</p>}
- <button type="button" disabled={busy} onClick={()=>{setError('');data.refresh();}}>{t('Reload teams','Обновить команды')}</button>
+    <RefreshControl loading={busy||data.loading} refresh={()=>{setError('');data.refresh()}}/>
  {source&&data.data&&<label>{t('Assigned team','Назначенная команда')}<select disabled={!canEdit||busy||!!error} value={data.data.assignments[source]??''} onChange={e=>void save('assign',{source_instance:source,team_id:e.target.value||null})}><option value="">{t('No team','Без команды')}</option>{options.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
  {canEdit&&data.data&&<details><summary>{t('Manage teams','Управление командами')}</summary><fieldset disabled={busy||!!error}><label>{t('Team to rename','Команда для переименования')}<select value={selected} onChange={e=>{setSelected(e.target.value);setName(data.data?.teams[e.target.value]?.name??'');}}><option value="">{t('New team','Новая команда')}</option>{options.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label><label>{t('Team name','Название команды')}<input maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><button type="button" disabled={!name.trim()} onClick={()=>void save(selected?'rename':'create',{name,...(selected?{team_id:selected}:{})})}>{selected?t('Rename team','Переименовать команду'):t('Create team','Создать команду')}</button></fieldset></details>}
  </section>;

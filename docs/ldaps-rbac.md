@@ -101,7 +101,7 @@ responses, passwords and authorization headers are never public diagnostics.
 
 ## Settings, storage and revocation
 
-Sign in with a recent administrator session; open Settings → Authentication / LDAP.
+Open Settings → LDAP with an active administrator session. Role changes and directory sync use that session without another password prompt.
 Fill parameters and Group DN, then Check configuration and Save settings. The check
 verifies bind, search bases and the admission group; it does not prove a user's login.
 An exact configuration/secret proof expires after five minutes and is bound to the
@@ -139,7 +139,7 @@ cached directory membership for at most 30 seconds; writes force revalidation.
 Revalidation failure revokes the session and fails closed. Settings/Group DN
 save and explicit directory-session revoke clear all directory sessions immediately.
 Local sessions survive directory configuration changes and directory outages.
-Sensitive settings/policy changes require a login within the preceding 15 minutes.
+Privileged changes use the active session, current permissions and CSRF checks. There is no separate password prompt.
 Twenty failed corporate logins in five minutes throttle directory login; the local
 emergency login has its existing independent budget. Successful logins do not consume
 the corporate failure budget. Authentication changes/role changes/revocations and
@@ -152,7 +152,7 @@ User membership snapshots are automatic every 300 seconds (up to 30 seconds poll
 delay), with a manual Admin action. Directory paging uses 200 entries and a 5000-user
 limit; incomplete/error responses preserve the prior snapshot. The Users API returns
 10 users per page to fit the existing 32 KiB Unix transport even with long Unicode
-names. Local emergency Admin cannot be modified through this page.
+names. Membership filtering precedes paging and counting. Disabled members remain visible, former members remain in internal history only. Local emergency Admin cannot be modified through this page.
 
 ## Upgrade, backup and recovery
 

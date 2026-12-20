@@ -19,14 +19,13 @@ test('sidebar stays attached through page scroll and provider assets load locall
   for(const fraction of [0,.5,1]){
    await page.evaluate(f=>window.scrollTo(0,(document.documentElement.scrollHeight-innerHeight)*f),fraction);
    await expect.poll(()=>page.locator('.sidebar').evaluate(e=>Math.abs(e.getBoundingClientRect().bottom-innerHeight))).toBeLessThan(2);
-   const header=await page.locator('.app-header').boundingBox(),sidebar=await page.locator('.sidebar').boundingBox();
-   expect(Math.abs(sidebar!.y-(header!.y+header!.height))).toBeLessThan(2);
+   const sidebar=await page.locator('.sidebar').boundingBox();
+   expect(Math.abs(sidebar!.y)).toBeLessThan(2);
   }
  }
- const toggle=page.getByRole('button',{name:'Sources',exact:true});
- if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
- await expect(page.locator('.sidebar img.provider-icon')).toHaveCount(4);
- for(const img of await page.locator('.sidebar img.provider-icon').all())expect(await img.evaluate((e:HTMLImageElement)=>e.complete&&e.naturalWidth>0&&e.src.includes('/assets/providers/'))).toBe(true);
+ const icons=page.locator('.source-list-table img.provider-icon');
+ await expect(icons).toHaveCount(25);
+ for(const img of await icons.all())expect(await img.evaluate((e:HTMLImageElement)=>e.complete&&e.naturalWidth>0&&e.src.includes('/assets/providers/'))).toBe(true);
  await page.screenshot({path:'test-results/ux-sources-bottom.png'});
 });
 

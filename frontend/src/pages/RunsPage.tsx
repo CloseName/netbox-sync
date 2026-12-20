@@ -1,3 +1,7 @@
+import {RefreshControl} from '../ui/RefreshControl';
+import {BySource,RunTabs} from '../ui/BySource';
+import {MoscowTime,useSnapshot} from '../ui/Workspace';
+import {useLanguage} from '../ui/language';
 import {SourceNames,SourceName,useSourceNames} from '../ui/SourceNames';
 import {tr} from "../ui/i18n";
 import { useCallback, useState,useEffect } from "react";
@@ -29,11 +33,18 @@ import {
 
 export function RunsPage() {
   const { runId } = useParams();
-  return <SourceNames>{runId ? <RunDetail id={runId} /> : <RunHistory />}</SourceNames>;
+  const [params]=useSearchParams(),[lang]=useLanguage();
+  if(runId)return <SourceNames><RunDetail id={runId}/></SourceNames>;
+  const journal=params.get("view")==="journal"||["source_instance","source_type","status","trigger","cursor"].some(k=>params.has(k));
+  return <main className="operations-workspace runs-workspace">
+   <header className="page-heading"><h1>{lang==='ru'?'Запуски':'Runs'}</h1></header>
+   {journal?<><RunTabs journal/><SourceNames><RunHistory/></SourceNames></>:<BySource/>}
+  </main>;
 }
 function RunHistory() {
   const sources=useSourceNames();
   const [params, setParams] = useSearchParams();
+  const [revision,setRevision]=useState(0),[updating,setUpdating]=useState(false);
   const sourceParam = params.get("source_instance") ?? "";
   const [draft, setDraft] = useState({
     origin: sourceParam,
@@ -46,7 +57,7 @@ function RunHistory() {
     "source_type",
     "status",
     "trigger",
-    "cursor",
+    "cursor", "limit",
   ]) {
     const value = params.get(key);
     if (value) query.set(key, value);
@@ -56,18 +67,15 @@ function RunHistory() {
     next.delete("cursor");
     if (value) next.set(key, value);
     else next.delete(key);
+    next.set("view","journal");
     setParams(next);
   };
   const clear = () => {
     setDraft({ origin: "", value: "" });
-    setParams({});
+    setParams({view:"journal"});
   };
   return (
-    <main className="operations-workspace">
-      <PageHeader
-        title={tr("Run history")}
-        description={tr("Recorded manual and scheduled synchronization outcomes.")}
-      />
+    <>
       <datalist id="run-source-names">{sources.map(s=><option key={s.source_instance} value={s.name+" · "+s.address+" · "+s.source_instance}>{s.address}</option>)}</datalist>
       <form
         className="run-filters"
@@ -86,7 +94,8 @@ function RunHistory() {
             onChange={(e) => {e.target.setCustomValidity('');setDraft({ origin: sourceParam, value: e.target.value });}}
           />
         </label>
-        <button type="submit">{tr("Filter source")}{" "}</button>
+        <button type="submit">{tr("Filter source")}</button>
+        <RefreshControl loading={updating} refresh={()=>setRevision(n=>n+1)}/>
         <label>
           {tr("Provider")}{" "}<select
             value={params.get("source_type") ?? ""}
@@ -124,40 +133,68 @@ function RunHistory() {
           {tr("Clear filters")}{" "}</button>
       </form>
       <RunResults
-        key={query.toString()}
+        key={query.toString()} revision={revision} updateLoading={setUpdating}
         query={query.toString()}
         clear={clear}
       />
-    </main>
+    </>
   );
 }
-function RunResults({ query, clear }: { query: string; clear: () => void }) {
+function RunResults({query,clear,revision,updateLoading}:{query:string;clear:()=>void;revision:number;updateLoading:(busy:boolean)=>void}) {
+  const [lang]=useLanguage();
   const [, setParams] = useSearchParams();
   const runs = useResource(
     useCallback(
       (signal) => fetchRunPage(new URLSearchParams(query), signal),
-      [query],
+      [query,revision],
     ),
   );
-  const diagnostics = useResource(fetchDiagnostics);
+  const diagnostics=useSnapshot();
+  const trigger=diagnostics.refresh;
+  useEffect(()=>{if(revision)trigger()},[revision,trigger]);
+  useEffect(()=>updateLoading(runs.loading||diagnostics.loading),[runs.loading,diagnostics.loading,updateLoading]);
   const filters = new URLSearchParams(query),
     cursor = filters.get("cursor");
   const filtered = ["source_instance", "source_type", "status", "trigger"].some(
     (k) => filters.has(k),
   );
+  const size=Number(filters.get('limit'));
+  const pageSize=[10,25,50].includes(size)?size:50;
+  // The API is cursor-based. Keep the visited cursors in this history entry.
+  const history=useLocation().state?.journal;
+  const trail:string[]=cursor&&history?.cursor===cursor&&Array.isArray(history.previous)?history.previous:[];
+  const knownStart=!cursor||trail[0]==='';
+  const offset=trail.length*pageSize;
+  const count=runs.data?.runs.length??0;
+  function go(target:string,previous:string[],limit=pageSize){
+    const params=new URLSearchParams(filters);
+    if(target)params.set('cursor',target);
+    else params.delete('cursor');
+    params.set('view','journal');
+    params.set('limit',String(limit));
+    setParams(params,{state:{journal:{cursor:target,previous}}});
+    window.scrollTo(0,0);
+  }
+  const pager=runs.data&&(
+    <nav className="pagination rc-pager" aria-label={tr("Run history pages")}>
+      {cursor&&<button type="button" onClick={()=>go('',[])}>{tr("Newest runs")}</button>}
+      <span>{knownStart&&count?String(offset+1)+'–'+(offset+count):(lang==='ru'?'Показано · ':'Shown · ')+count}</span>
+      <label>{lang==='ru'?'По':'Rows'}
+       <select value={pageSize} onChange={event=>go('',[],Number(event.target.value))}>
+        {[10,25,50].map(n=><option key={n}>{n}</option>)}
+       </select>
+      </label>
+      <button type="button" aria-label={tr('Previous')} disabled={!trail.length||runs.loading}
+        onClick={()=>go(trail[trail.length-1],trail.slice(0,-1))}>‹</button>
+      {knownStart&&<span>{trail.length+1}</span>}
+      <button type="button" aria-label={tr('Older runs')} disabled={!runs.data.next_cursor||runs.loading}
+        onClick={()=>{if(runs.data?.next_cursor)go(runs.data.next_cursor,[...trail,cursor??''])}}>›</button>
+    </nav>
+  );
   return (
     <>
-      <div className="evidence-toolbar">
-        <p className="muted">
-          {tr(planExplanation)} {tr("Newest first; up to 50 runs per request.")}{" "}</p>
-        <button
-          disabled={runs.loading || diagnostics.loading}
-          onClick={() => {
-            runs.refresh();
-            diagnostics.refresh();
-          }}
-        >
-          {tr("Refresh")}{" "}</button>
+      <div className="list-tools">
+       {runs.data&&pager}
       </div>
       <ResourceFeedback resource={runs} label={tr("history")} table />
       <ResourceFeedback
@@ -165,10 +202,6 @@ function RunResults({ query, clear }: { query: string; clear: () => void }) {
         label={tr("diagnostic evidence")}
         evidenceAt={diagnostics.data?.generated_at}
       />
-      {diagnostics.data && (
-        <p className="muted">
-          {tr("Stale evidence:")}{" "}<Timestamp value={diagnostics.data.generated_at} />{tr(". Up to 100 oldest stale runs; absence from this sample does not confirm completion.")}{" "}</p>
-      )}
       {diagnostics.data &&
         diagnostics.data.components.run_history.status !== "HEALTHY" && (
           <p className="muted">
@@ -203,30 +236,7 @@ function RunResults({ query, clear }: { query: string; clear: () => void }) {
               )}
             </EmptyState>
           )}
-          <nav className="pagination" aria-label={tr("Run history pages")}>
-            {cursor && (
-              <button
-                onClick={() => {
-                  filters.delete("cursor");
-                  setParams(filters);
-                }}
-              >
-                {tr("Newest runs")}{" "}</button>
-            )}
-            <span>
-              {runs.data.runs.length}{" "}
-              {runs.data.runs.length === 1 ? tr("run") : tr("runs")} {tr("in this response")}{" "}</span>
-            <button
-              disabled={!runs.data.next_cursor || runs.loading}
-              onClick={() => {
-                if (runs.data?.next_cursor) {
-                  filters.set("cursor", runs.data.next_cursor);
-                  setParams(filters);
-                }
-              }}
-            >
-              {tr("Older runs")}{" "}</button>
-          </nav>
+          <div className="list-foot">{pager}</div>
         </>
       )}
     </>
@@ -251,29 +261,8 @@ function RunTable({
       <table>
         <thead>
           <tr>
-            {[
-              "Started",
-              "Source",
-              "Trigger",
-              "Outcome",
-              "Duration",
-              "Plan actions",
-              "Attention",
-            ].map((s, i) => (
-              <th
-                scope="col"
-                className={
-                  i === 4
-                    ? "optional-duration"
-                    : i === 5
-                      ? "optional-actions"
-                      : ""
-                }
-                key={s}
-              >
-                {s}
-              </th>
-            ))}
+            {["Started","Source","Outcome","Trigger"].map(label=>
+              <th scope="col" key={label}>{tr(label)}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -287,7 +276,7 @@ function RunTable({
               <tr key={run.run_id}>
                 <td>
                   <Link to={runPath(run.run_id)} state={{ runsQuery: context }}>
-                    <Timestamp value={run.started_at} />
+                    <MoscowTime value={run.started_at} />
                   </Link>
                 </td>
                 <td>
@@ -300,17 +289,19 @@ function RunTable({
                       : tr("VMware ESXi")}
                   </small>
                 </td>
-                <td>{run.trigger === "manual" ? tr("Manual") : tr("Scheduled")}</td>
                 <td>
                   <Link to={runPath(run.run_id)} state={{ runsQuery: context }}>
                     <Badge value={runStatus(run.status, stale)} />
                   </Link>
                 </td>
-                <td className="optional-duration">
-                  {duration(run.duration_ms)}
-                </td>
-                <td className="optional-actions">{planActions(run)}</td>
-                <td>{tr(runAttention(run, stale))}</td>
+                <td><details className="run-extra">
+                  <summary>{run.trigger === "manual" ? tr("Manual") : tr("Scheduled")}</summary>
+                  <dl>
+                    <dt>{tr("Duration")}</dt><dd>{duration(run.duration_ms)}</dd>
+                    <dt>{tr("Plan actions")}</dt><dd>{planActions(run)}</dd>
+                    <dt>{tr("Attention")}</dt><dd>{tr(runAttention(run, stale))}</dd>
+                  </dl>
+                </details></td>
               </tr>
             );
           })}
@@ -337,14 +328,7 @@ function RunDetail({ id }: { id: string }) {
         title={tr("Run details")}
         description={tr("Recorded outcome and supporting evidence.")}
         actions={
-          <button
-            disabled={run.loading || diagnostics.loading}
-            onClick={() => {
-              run.refresh();
-              diagnostics.refresh();
-            }}
-          >
-            {tr("Refresh")}{" "}</button>
+          <RefreshControl loading={run.loading||diagnostics.loading} refresh={()=>{run.refresh();diagnostics.refresh()}}/>
         }
       />
       <p>
@@ -465,8 +449,7 @@ function RunDetail({ id }: { id: string }) {
             )}
             <p>
               <Link to={sourcePath(data.source_instance) + "/diagnostics"}>
-                {tr("Open source diagnostics")}{" "}</Link>{" "}
-              · <Link to="/diagnostics">{tr("View system diagnostics")}{" "}</Link>
+                {tr("Open source diagnostics")}{" "}</Link>
             </p>
           </section>
           <details className="source-panel">

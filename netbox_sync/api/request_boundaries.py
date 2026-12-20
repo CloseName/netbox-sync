@@ -602,7 +602,6 @@ def _install_boundaries(app, settings, auth_client):
     async def auth_error(request, exc):
         status = {
             "AUTH_REQUIRED": 401,
-            "AUTH_REAUTH_REQUIRED": 403,
             "AUTH_DENIED": 403,
             "AUTH_INVALID": 401,
             "AUTH_RATE_LIMITED": 429,

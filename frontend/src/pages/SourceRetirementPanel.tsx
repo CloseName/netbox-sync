@@ -10,8 +10,9 @@ import {useLanguage} from '../ui/language';
 import {useResource} from '../ui/useResource';
 import {Alert} from '../ui/primitives';
 
-export function SourceRetirementPanel({source,onRemoved,retained=false,archive=false}:{source:Pick<Source,'source_instance'|'name'>;retained?:boolean;archive?:boolean;onRemoved:(value:SourceLifecycle)=>void}) {
+export function SourceRetirementPanel({source,onRemoved,onProgress,retained=false,archive=false}:{source:Pick<Source,'source_instance'|'name'>;retained?:boolean;archive?:boolean;onRemoved:(value:SourceLifecycle)=>void;onProgress?:()=>void}) {
   const managed=/(?:esxi|proxmox)-svc-[a-f0-9]{16}$/.test(source.source_instance);
+  const [checked,setChecked]=useState(false),[asking,setAsking]=useState(false);
   const [mode,setMode]=useState('local');
   const access=useRef<HTMLFieldSetElement>(null);
   const navigate=useNavigate();
@@ -24,6 +25,7 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
   useEffect(()=>{if(!retained&&state.data?.removed_at&&!state.data.retirement)onRemoved(state.data);},[state.data,onRemoved,retained]);
   useEffect(()=>{if(!state.data?.retirement?.queued&&state.data?.retirement&&state.data.retirement.state!=='FINALIZED'&&!(archive&&state.data.retirement.archive_required))setPending(state.data.retirement.operation_id);},[state.data?.retirement,archive]);
   const errorText=(code:string)=>{
+    if(code==='RETIREMENT_UNCERTAIN')return t('Check the previous removal before retrying.','Сначала сверь результат предыдущего удаления.');
     if(permissionErrors[code])return t(...permissionErrors[code]);
     if(code==='SOURCE_RETIREMENT_PENDING')return t('Removal is already in progress. Its result is checked automatically.','Удаление уже выполняется. Результат проверяется автоматически.');
     if(code==='AUTH_DENIED')return t('Only an administrator can remove a source.','Удалять источники может только администратор.');
@@ -58,7 +60,7 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
            'Удаление УЗ отклонено. Проверь доступ администратора и владельца УЗ.'));
       return;
     }
-    setReview(result);setPending(result.operation_id);
+    setChecked(false);setAsking(false);setReview(result);setPending(result.operation_id);
     if(result.state==='READY'||result.state==='BLOCKED'||result.state==='FINALIZED')setAttempted(false);
     if(result.state==='FINALIZED'){
       if(result.purged){navigate('/sources',{replace:true,state:{removedSource:source.name}});return;}
@@ -69,7 +71,7 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
   };
   const read=async()=>{
     if(busy||!state.data?.revision)return;
-    setOpen(true);setBusy(true);setError('');
+    setChecked(false);setAsking(false);setOpen(true);setBusy(true);setError('');
     const operation=pending??crypto.randomUUID();setPending(operation);
     try{await accept(await retirement(source.source_instance,pending?'retirement-status':archive?'archive-review':'retirement-review',
       {operation_id:operation,...(!pending?{revision:state.data.revision}:{})},AbortSignal.timeout(175000)));}
@@ -78,6 +80,7 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
   };
   const confirm=async(resume=false)=>{
     if(busy||!review||!state.data)return;
+    if(!resume&&!archive&&review.state==='READY'&&(!checked||!asking))return;
     let administrator;
     if(managed&&review.state==='READY'){
       const inputs=access.current?.elements;
@@ -111,6 +114,8 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
     void checkRef.current();
     return()=>window.clearInterval(timer);
   },[pending,review?.state]);
+  const queued=state.data?.retirement?.queued;
+  useEffect(()=>{ if(queued) onProgress?.(); },[queued,onProgress]);
   const pendingResult=attempted || review&&['SENDING','UNCERTAIN','SUCCEEDED'].includes(review.state);
   const kinds:Record<string,string>={cluster:t('Cluster','Кластер'),device:t('Host','Хост'),vm:t('VM','ВМ'),
     interface:t('Host interface','Интерфейс хоста'),vminterface:t('VM interface','Интерфейс ВМ'),
@@ -131,7 +136,7 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
       {error&&error!==(review?.safe_code?errorText(review.safe_code):null)&&<p role="alert">{error}</p>}
       {review?.manifest.retained&&<><p>{t('Objects preserved (not a deletion list)','Сохраняемые объекты (не список удаления)')}</p><ul>{review.manifest.retained.map(o=><li key={o.kind+o.id}>{kinds[o.kind]??o.kind} · NetBox ID {o.id} · {o.present?t('present','существует'):t('already absent','уже отсутствует')} · {o.claimed?t('creation claim recorded','квитанция создания записана'):t('creation not proved','создание не доказано')}</li>)}</ul></>}
       {review&&<><p>{t('Objects in the reviewed removal list:','Объектов в проверенном списке удаления:')} {review.manifest.objects.length}</p>
-        <details><summary>{t('View every object','Просмотреть все объекты')}</summary><ul>{review.manifest.objects.map(([key])=>{
+        <details><summary>{t('View every object','Просмотреть все объекты')}</summary><ul className="object-list">{review.manifest.objects.map(([key])=>{
           const [kind,id]=key.split(':');return <li key={key}>{kinds[kind]} · NetBox ID {id}</li>;
         })}</ul></details>
         {review.manifest.cluster_missing&&<p>{t('The cluster is already absent. No source-related objects were found. Confirmation will check again and finish removing the source from Sync.','Кластер уже отсутствует. Связанных с источником объектов не найдено. После подтверждения сервер повторит проверку и завершит удаление источника из Sync.')}</p>}
@@ -153,7 +158,16 @@ export function SourceRetirementPanel({source,onRemoved,retained=false,archive=f
           <label>{t('Administrator','Администратор')}<input name="username" autoComplete="off" required/></label>
           <label>{t('Password','Пароль')}<input name="password" type="password" autoComplete="new-password" required/></label>
         </fieldset>}
-        {review?.state==='READY'&&!attempted&&<button className="danger" disabled={busy} onClick={()=>confirm()}>{archive?t('Confirm archive','Подтвердить архивирование'):t('Confirm removal','Подтвердить удаление')}</button>}
+        {review?.state==='READY'&&!attempted&&(archive?
+          <button className="danger" disabled={busy} onClick={()=>confirm()}>{t('Confirm archive','Подтвердить архивирование')}</button>:
+          <div className="single-review">
+            <label className="line-check"><input type="checkbox" checked={checked} disabled={busy} onChange={e=>{setChecked(e.target.checked);setAsking(false)}}/>{t('I reviewed the list and consequences','Проверил список и последствия')}</label>
+            {asking?<footer role="alertdialog" aria-labelledby="retirement-title">
+              <strong>{t('Remove this source?','Удалить источник?')}</strong>
+              <button disabled={busy} onClick={()=>setAsking(false)}>{t('No','Нет')}</button>
+              <button className="rc-danger" disabled={busy||!checked} onClick={()=>confirm()}>{t('Yes','Да')}</button>
+            </footer>:<button className="rc-danger" disabled={busy||!checked} onClick={()=>setAsking(true)}>{t('Remove source','Удалить источник')}</button>}
+          </div>)}
         {review?.state==='SUCCEEDED'&&review.remove_credentials===false&&<><p>{t('NetBox removal is confirmed, but the earlier request retained credentials. Confirm exclusive local credential cleanup to finish closing this registration. Shared credentials remain.','Удаление в NetBox подтверждено, но прежний запрос сохранял данные доступа. Подтвердите очистку исключительно принадлежащих источнику локальных данных для завершения регистрации. Общие данные доступа сохраняются.')}</p><button className="danger" disabled={busy} onClick={()=>confirm()}>{t('Confirm credential cleanup','Подтвердить очистку данных доступа')}</button></>}
         {(review?.state==='BLOCKED'||(!review&&error&&!attempted))&&<button disabled={busy} onClick={()=>{
           setReview(null);setPending(null);setAttempted(false);setOpen(false);state.refresh();

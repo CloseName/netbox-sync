@@ -1,28 +1,36 @@
 # Frontend
 
-The React application uses React Router in declarative BrowserRouter mode.
-Routes: Overview `/`, Sources `/sources`, registration `/sources/add`,
+Green UI v1.0 RC4 uses React Router with browser history.
+Routes: Problems `/`, Sources `/sources`, registration `/sources/add`,
 source sections `/sources/:sourceInstance/*`, Runs `/runs`, run `/runs/:runId`,
-Diagnostics `/diagnostics`, and system health `/system`. Provider pages include
+the compatibility redirect `/diagnostics` to Problems, and system health `/system`. Provider pages include
 `/sources/pfsense` and experimental `/sources/selectel`. Settings is `/settings`,
 with `section=teams`, `section=destinations`, and authentication sections;
 `/policy` redirects to destination settings. Directory users is `/users`.
 Routes and controls are permission-gated in `src/App.tsx` and `src/AuthGate.tsx`.
-Sources navigation expands provider links; the selected provider link carries
-`aria-current`, rather than a top-level Sources link.
+The main navigation opens Problems, Sources, Runs, Users and Settings according
+to server permissions. Platform scope is selected in Sources. The header shows the username, language and theme. The profile menu shows
+the assigned role and sign-out. Active sessions no longer need a separate password
+challenge for privileged settings changes. Role, session, CSRF and directory checks still apply.
+Users lists current AD group members, including disabled accounts. Manual directory
+synchronization is in LDAP settings.
+The application has no demo identity selector or example-data switch. Login,
+enrollment, first setup and account changes use the existing server session. Test this build with the backend from the same revision. Check the
+installed revision before planning a separate upgrade of an older test instance.
 
 FastAPI serves the same built index only for the explicit frontend paths.
 Unknown API routes, missing assets and unknown frontend paths do not fall back
-to HTML. Vite provides the local development fallback. No API DTO or privilege
-changes were made.
+to HTML. Vite provides the local development fallback. Use the matching RC4 auth service. The reauthentication route has been retired.
 
-Overview independently reads sources, diagnostics, and the latest 50 runs.
-It shows five recent runs, up to five source attention items, a notice for earlier
-unfinished runs, and five next-expected schedules. Recorded running operations
-cover only the returned recent records. These sections are not global totals.
-The current overview does not display the old registered/healthy summary counters.
-Provider connectivity, persisted snapshots, changes-waiting and applied-in-24h
-metrics are not inferred. Expected schedule timestamps are not guaranteed starts.
+Problems reads sources and diagnostics independently.
+The scrollable queue shows every source with an attention item in priority
+order. It can filter by severity and search by source or latest run ID. Selecting
+an item shows its evidence and links to the existing investigation flows.
+Selectel issues join the queue for authorized users. Component checks are in Settings under System health.
+Runs opens a schedule and last-result table by source. The Journal tab
+(/runs?view=journal) contains the cursor-based history. Existing filtered history
+links still open the journal. Scheduled writes remain in provider-specific controls.
+Counts represent available records only. Expected schedule timestamps are not guaranteed starts.
 
 Sources joins the full configuration list to diagnostics by exact source_instance.
 Diagnostic projections are used only when registry and history checks are healthy.
@@ -34,16 +42,20 @@ stale, delayed, failed/blocked/locked outcome, other reported warnings.
 Sources search, provider/health/schedule/attention/site filters, sort/direction,
 page and 25/50/100 page size live in URL query parameters. Filtering and pagination
 apply to the complete returned source list, not to a partial run selection.
-The visible filter bar currently exposes search and sync status; provider links
-set provider scope. Other supported URL parameters can still restrict results
+The visible filter bar exposes search and provider scope. The combined registry pages hypervisors, pfSense VMs and permitted, non-deleted
+Selectel accounts together. The bulk panel has independent platform and search filters. pfSense and experimental Selectel retain their
+separate views and existing access checks. Other supported URL parameters can still restrict results
 even though they no longer have individual filter controls.
 Source links preserve the originating query in browser history state.
+Sources, Users and Runs use document scrolling, sticky table headers and paging
+above and below the list. Journal uses a cursor trail and shows the returned range.
+On return to Sources, tab-local storage restores the originating link and window position.
 Client-side operation is verified with 105 unit-test rows and 125 browser-fixture
 rows. At several hundred sources, measure payload, join/render time and diagnostics
 query latency before increasing scale. Server-side filtering/pagination and explicit
 coverage metadata are follow-up backend work, not claimed by this UI.
 
-Resources retain successful data on failed refresh and display its received time.
+Resource errors remain visible when a previous response is retained.
 Requests have a 15-second client timeout, unmount cancellation, and no automatic
 refresh or write retry. An aborted HTTP request does not promise server cancellation.
 Source components are remounted by route identity to isolate in-flight local results.
@@ -51,7 +63,7 @@ Source components are remounted by route identity to isolate in-flight local res
 Shared UI files under src/ui own health/schedule/outcome labels, attention/query
 derivations, human date/duration formatting, primitives and light/dark theme tokens.
 Unknown is neutral. Technical enums remain available as titles or technical details.
-Light/Dark/System preference and its verification are documented in UI-5 below.
+The desktop toggle explicitly selects light or dark. UI-5 describes the earlier preference control.
 
 The later UI-stage sections retain implementation history. Check current route
 and rendering code before treating an older statement as a current UI contract.
@@ -72,6 +84,50 @@ native controls, labeled filters, sortable table headers, controlled table overf
 and reduced-motion rules. Browser checks cover navigation, direct refresh, basic
 keyboard access and overflow; they are not a WCAG conformance certification.
 
+## RC4 desktop behavior
+
+The source configuration menu groups team, NetBox placement, networks, connection
+and removal under permission checks. Placement and network settings share one
+revision and one review. A queued removal reopens the progress view on entry.
+The schedule editor opens with the saved baseline for authorized users.
+The registry DTO has no calendar. Visible enabled hypervisors use the schedule
+endpoint and pfSense uses status, with up to four concurrent reads across
+the table. Failed reads do not fall back to a potentially misleading interval.
+The bulk panel loads all available sources independently of registry paging.
+Administrators can disable schedules across the four providers after confirmation.
+The action requires complete provider lists. Each source is updated independently,
+so inspect individual failures. Active jobs continue. Bulk removal covers only
+ESXi and Proxmox. Check the object lists, enter each ready source name, acknowledge
+the consequences and confirm. Blocked sources are skipped.
+
+Saved discovery projects disks, NICs and IPs from the returned properties.
+An adapter address is not also counted from the same guest's summary. Equal
+addresses on distinct adapters remain separate observations. These are counts
+of returned data, not proof of complete coverage or new NetBox assignments.
+The plan adds field/value search, create/update shortcuts and a full-plan
+operation breakdown by endpoint. Counts of operations can differ from the
+number of unique mutation targets. The journal shows Moscow timestamps,
+source, outcome and trigger. Open the trigger for duration, counts and attention.
+
+## RC4 verification scope
+
+Compare the local authenticated build against Green v0.9.3 using the same
+viewport, language and theme. Verify the default Problems route, responsive
+navigation, source selection, restored scroll position, and the two Runs views.
+Mixed registry links open a focused Selectel account or pfSense VM. The
+provider lists remain available for setup and administration. Collection,
+credentials and schedules continue to use each provider's own API.
+A saved discovery can be read from Overview without starting a collection.
+Inventory and plan use independent filters and pagination. A plan row previews
+a changed managed field when available. Expand it to check the remaining fields and evidence.
+Filtering leaves the reviewed plan, confirmation and apply payload unchanged.
+Keep conflict, unknown result, removal and permission checks visible.
+The live setup, access, credential and removal forms still have additional
+controls compared with the standalone v0.9.3 prototype. The pfSense status
+endpoint provides collection state. The NetBox link leads to the read-only
+inventory. Do not populate example records when inventory data is absent.
+Use the existing test-only release process separately. For a merged release use the pinned main updater. Browser fixtures cannot verify a live NetBox or provider.
+
 ## Source Detail and Schedule (UI-2)
 
 Pre-implementation baseline: `e5f797020837e98c8eabdb4249245a504dbdd10c`
@@ -84,7 +140,7 @@ Source sections are addressable links:
 
 | Section | Route | Content |
 | --- | --- | --- |
-| Overview | `/sources/:sourceInstance` | Activity, schedule, target and attention |
+| Overview | `/sources/:sourceInstance` | Activity, saved discovery, schedule, target and attention |
 | Sync | `/sources/:sourceInstance/sync` | Existing read-only Discovery, exact Plan and manual result |
 | Runs | `/sources/:sourceInstance/runs` | Latest 50 records filtered by exact source_instance |
 | Schedule | `/sources/:sourceInstance/schedule` | Schedule evidence and human-readable editing |

@@ -1,3 +1,5 @@
+import {RefreshControl} from '../ui/RefreshControl';
+import {frequency} from '../ui/ScheduleCell';
 import {exactTime} from '../ui/format';
 import {usePermission} from '../AuthGate';
 import {tr} from "../ui/i18n";
@@ -40,7 +42,7 @@ export function ScheduleSummary({
       </div>
       <div>
         <dt>{tr("Frequency")}{" "}</dt>
-        <dd>{schedule.sync_calendar ? `${tr({daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[schedule.sync_calendar.mode])} ${schedule.sync_calendar.day??''} · ${schedule.sync_calendar.time} MSK` : <>{tr("Every")} {interval(schedule.sync_interval_seconds)}</>}</dd>
+        <dd>{schedule.sync_calendar ? frequency(schedule) : <>{tr("Every")} {interval(schedule.sync_interval_seconds)}</>}</dd>
       </div>
       <div>
         <dt>{tr("Scheduled activity")}{" "}</dt>
@@ -69,7 +71,7 @@ export function ScheduleSummary({
           )}
         </dd>
       </div>
-      <div>
+      <div className="next-run">
         <dt>{tr("Next expected")}{" "}</dt>
         <dd>
           {schedule.next_expected_at ? (
@@ -120,6 +122,15 @@ export function SourceSchedule({
   useEffect(() => {
     if (message && feedback.current?.offsetParent) feedback.current.focus();
   }, [message]);
+  // Initialize once. A reload must not silently overwrite a dirty draft.
+  useEffect(()=>{
+    if(phase!=="idle" || baseline || !canSchedule || !schedule || resource.loading || resource.error) return;
+    setBaseline(schedule);
+    setEnabled(schedule.sync_enabled);
+    setDraft(intervalDraft(schedule.sync_interval_seconds));
+    setCalendar(schedule.sync_calendar??null);
+    setPhase("editing");
+  },[phase,baseline,canSchedule,schedule,resource.loading,resource.error]);
   async function reloadLatest() {
     if (busy.current) return;
     busy.current = true;
@@ -217,10 +228,10 @@ export function SourceSchedule({
       )}
       {schedule && (
         <>
+          <ScheduleSummary schedule={schedule} evidence={evidence} />
+              {clockDifference && <p className="alert alert-warning">{tr("Server and browser clocks differ by more than two minutes. Verify server time synchronization before relying on the schedule.")}</p>}
           {!editing && (
             <>
-              <ScheduleSummary schedule={schedule} evidence={evidence} />
-              {clockDifference && <p className="alert alert-warning">{tr("Server and browser clocks differ by more than two minutes. Verify server time synchronization before relying on the schedule.")}</p>}
               <div className="page-actions">
                 <button
                   disabled={!canSchedule || resource.loading || resource.error}
@@ -234,8 +245,7 @@ export function SourceSchedule({
                   }}
                 >
                   {tr("Edit schedule")}{" "}</button>
-                <button disabled={resource.loading} onClick={resource.refresh}>
-                  {tr("Refresh schedule")}{" "}</button>
+                <RefreshControl loading={resource.loading} refresh={resource.refresh}/>
               </div>
             </>
           )}
@@ -245,7 +255,6 @@ export function SourceSchedule({
                 <legend>{tr("Automatic sync")}{" "}</legend>
                 <label className="schedule-toggle">
                   <input
-                    autoFocus
                     type="checkbox"
                     checked={enabled}
                     onChange={(e) => setEnabled(e.target.checked)}
@@ -342,7 +351,7 @@ export function SourceSchedule({
                   className="primary"
                   disabled={
                     phase === "saving" ||
-                    phase === "conflict" ||
+                    phase === "conflict" || !canSchedule ||
                     reloadPending ||
                     invalid
                   }

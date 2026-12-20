@@ -1,5 +1,6 @@
+import {language} from './language';
 import {tr} from "./i18n";
-import {useSyncExternalStore,type ReactNode} from "react";
+import {useId,useState,useSyncExternalStore,type ReactNode} from "react";
 import type { Status } from "./status";
 import { exactTime, relativeTime } from "./format";
 export function Badge({ value, code }: { value: Status; code?: string }) {
@@ -94,48 +95,30 @@ export function Alert({
     </div>
   );
 }
-export function Pagination({
-  page,
-  size,
-  total,
-  change,
-}: {
-  page: number;
-  size: number;
-  total: number;
-  change: (key: string, value: string) => void;
-}) {
-  const pages = Math.max(1, Math.ceil(total / size));
-  if(pages===1)return null;
-  return (
-    <div className="pagination">
-      <label htmlFor="page-size">{tr("Rows per page")}{" "}</label>
-      <select
-        id="page-size"
-        value={size}
-        onChange={(e) => change("size", e.target.value)}
-      >
-        {[25, 50, 100].map((n) => (
-          <option key={n}>{n}</option>
-        ))}
-      </select>
-      <span>
-        {total ? (page - 1) * size + 1 : 0}–{Math.min(page * size, total)} {tr("of")}{" "}{" "}
-        {total}
-      </span>
-      <button
-        disabled={page <= 1}
-        onClick={() => change("page", String(page - 1))}
-      >
-        {tr("Previous")}{" "}</button>
-      <span>
-        {tr("Page")}{" "}{page} {tr("of")}{" "}{pages}
-      </span>
-      <button
-        disabled={page >= pages}
-        onClick={() => change("page", String(page + 1))}
-      >
-        {tr("Next")}{" "}</button>
-    </div>
-  );
+export function Pagination({page,size,total,change}:{
+ page:number;size:number;total:number;change:(key:string,value:string)=>void
+}){
+ const id=useId(),pages=Math.max(1,Math.ceil(total/size));
+ return <div className="pagination rc-pager">
+  <span>{total?(page-1)*size+1:0}–{Math.min(page*size,total)} {tr('of')} {total}</span>
+  <label htmlFor={id}>{language()==='ru'?'По':'Show'}</label>
+  <select id={id} aria-label={tr('Rows per page')} value={size} onChange={e=>change('size',e.target.value)}>
+   {[25,50,100].map(n=><option key={n}>{n}</option>)}
+  </select>
+  <button type="button" aria-label={tr('Previous')} disabled={page<=1} onClick={()=>change('page',String(page-1))}>‹</button>
+  <PageField key={page+':'+pages} page={page} pages={pages} go={value=>change('page',String(value))}/>
+  <span>{tr('of')} {pages}</span>
+  <button type="button" aria-label={tr('Next')} disabled={page>=pages} onClick={()=>change('page',String(page+1))}>›</button>
+ </div>;
+}
+function PageField({page,pages,go}:{page:number;pages:number;go:(value:number)=>void}){
+ const [draft,setDraft]=useState(String(page));
+ function commit(){
+  const target=Math.min(pages,Math.max(1,Math.floor(Number(draft)||page)));
+  setDraft(String(target));
+  if(target!==page)go(target);
+ }
+ return <input aria-label={tr('Page')} inputMode="numeric" value={draft} maxLength={7}
+  onChange={e=>setDraft(e.target.value.replace(/\D/g,''))}
+  onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}}} onBlur={commit}/>;
 }

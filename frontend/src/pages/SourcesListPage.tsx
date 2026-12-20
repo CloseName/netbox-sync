@@ -1,3 +1,5 @@
+import {ProviderIcon} from '../ui/ProviderIcon';
+import {useSourcePosition} from '../ui/useSourcePosition';
 import {SourceResult} from '../ui/SourceResult';
 import {SourcesBulkActions} from '../components/SourcesBulkActions';
 import {RefreshControl} from '../ui/RefreshControl';
@@ -8,7 +10,8 @@ import {tr} from "../ui/i18n";
 import { SourceFilters } from "../ui/SourceFilters";
 import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { fetchSources } from "../api/sources";
-import { fetchDiagnostics } from "../api/diagnostics";
+import {Search,useSnapshot} from '../ui/Workspace';
+import {useProviders} from '../ui/Providers';
 import { useResource } from "../ui/useResource";
 import { ResourceNotice } from "../ui/ResourceNotice";
 import {
@@ -18,38 +21,64 @@ import {
   Pagination,
   Timestamp,
 } from "../ui/primitives";
-import { interval } from "../ui/format";
+import {ScheduleCell} from "../ui/ScheduleCell";
 import { composeSources, querySources } from "../ui/operations";
 import { sourcePath } from "../ui/routes";
 export function SourcesListPage() {
-  const [selected,setSelected]=useState<Set<string>>(new Set());
   const [language]=useLanguage(),t=(en:string,ru:string)=>language==='ru'?ru:en;
+  const canSchedule = usePermission('source.schedule');
+  const canRemove = usePermission('source.remove');
+  const [bulk,setBulk]=useState(false);
+  const allowBulk=canSchedule || canRemove;
+  const canSelect = allowBulk && bulk;
+  const providers=useProviders();
+  const canSelectel = usePermission('bootstrap.manage');
   const canRegister = usePermission('source.register');
   const sources = useResource(fetchSources),
-    diagnostics = useResource(fetchDiagnostics);
+    diagnostics = useSnapshot();
   const [params, setParams] = useSearchParams();
   const location = useLocation(), navigate = useNavigate();
   const [teamWarning,setTeamWarning]=useState(!!location.state?.addedSource?.teamUnconfirmed);
   const [added,setAdded]=useState<{name:string;id:string;teamUnconfirmed?:boolean}|null>(location.state?.addedSource??null);
   useEffect(()=>{if(!added)return;const timer=setTimeout(()=>setAdded(null),10000);return()=>clearTimeout(timer);},[added]);
   useEffect(()=>{if(location.state?.addedSource)navigate(location.pathname+location.search,{replace:true,state:null});},[location,navigate]);
-  const result = querySources(
-    composeSources(sources.data ?? [], diagnostics.data),
-    params,
-  );
-  useEffect(()=>{if(!sources.data||diagnostics.loading)return;try{const offset=Number(sessionStorage.getItem("sources-scroll:"+location.search)||0);if(offset>0)requestAnimationFrame(()=>window.scrollTo(0,offset));}catch{/* Optional browser storage. */}},[!!sources.data,diagnostics.loading]);
+  const filters=new URLSearchParams(params);
+  if(!filters.has('size'))filters.set('size','50');
+  const vendor=['pfsense','selectel'].includes(params.get('provider')||'')?params.get('provider'):null;
+  if(vendor)filters.delete('provider');
+  const all=composeSources(sources.data??[],diagnostics.data);
+  const {query}=querySources([],filters);
+  const extra=providers.rows.filter(row=>
+    (!vendor||row.kind===vendor)&&!query.provider&&!query.health&&!query.site&&!query.schedule&&
+    (!query.attention||query.attention===(row.kind==='pfsense'?'unknown':row.error?'yes':'no'))&&
+    [row.name,row.subtitle,row.kind].join(' ').toLowerCase().includes(query.q.toLowerCase().trim()));
+  const sorted=querySources(vendor?[]:all,filters,true);
+  const total=extra.length+sorted.total;
+  const page=Math.min(query.page,Math.max(1,Math.ceil(total/query.size)));
+  const start=(page-1)*query.size;
+  const external=extra.slice(start,start+query.size);
+  const result={query,total,page,rows:sorted.rows.slice(Math.max(0,start-extra.length),Math.max(0,start+query.size-extra.length))};
+  const counts={esxi:all.filter(r=>r.source.type==='esxi').length,proxmox:all.filter(r=>r.source.type==='proxmox').length};
+  const options=[
+    {label:t('All','Все'),key:'',count:all.length+providers.rows.length},
+    {label:'ESXi',key:'esxi',count:counts.esxi},{label:'Proxmox',key:'proxmox',count:counts.proxmox},
+    ...(canSelectel?[{label:'Selectel',key:'selectel',count:providers.cloud.data?providers.rows.filter(row=>row.kind==='selectel').length:undefined}]:[]),
+    {label:'pfSense',key:'pfsense',count:providers.pf.data?.count},
+  ];
+
+  const {table,remember} = useSourcePosition(location.search, !!sources.data && !diagnostics.loading);
   // Browser history changes before React commits a navigation transition.
   // Read that URL so rapid filter edits cannot resurrect a just-cleared query.
   const change = (key: string, value: string) => {
-    setSelected(new Set());
     const next = new URLSearchParams(window.location.search);
     value ? next.set(key, value) : next.delete(key);
     if (key !== "page") next.delete("page");
     if (key === "attention") next.delete("health");
+    if(key!=="q")window.scrollTo(0,0);
     setParams(next, { replace: key === "q" });
   };
-  useEffect(()=>setSelected(new Set()),[location.search]);
   const refresh = () => {
+    providers.refresh();
     sources.refresh();
     diagnostics.refresh();
   };
@@ -77,23 +106,26 @@ export function SourcesListPage() {
       }
     >
       <button className="sort-button" onClick={() => sort(key)}>
-        {tr(label)}{" "}
+        {key==='attention'?t('State','Состояние'):tr(label)}{" "}
         {result.query.sort === key
           ? result.query.direction === "asc"
             ? "↑"
             : "↓"
           : "↕"}
       </button>
+      {key==='attention'&&<SourceFilters value={query.attention} change={change}/>}
     </th>
   );
   return (
-    <main>
+    <main className="source-registry">
       {typeof location.state?.removedSource==='string'&&<p role="status">{language==='ru'?'Источник удалён. Его данные в Sync очищены; общие и чужие объекты сохранены.':'Source removed. Its Sync data is cleared; shared and foreign objects are preserved.'} <strong>{location.state.removedSource}</strong></p>}
       <PageHeader
         title={tr("Sources")}
-        description={tr("Source configuration and synchronization evidence.")}
+        actions={<div className="sources-actions">
+          {allowBulk&&<button type="button" aria-pressed={bulk} onClick={()=>{setBulk(true)}}>{t('Bulk actions','Массовые действия')}</button>}
+          {canRegister&&<Link className="button primary" to="/sources/add"><span aria-hidden="true">＋ </span>{tr("Add Source")}</Link>}
+        </div>}
       />
-      <div className="sources-actions">{canRegister&&<Link className="button primary" to="/sources/add">{tr("Add Source")}</Link>}<RefreshControl loading={sources.loading||diagnostics.loading} error={sources.error||diagnostics.error} received={sources.received} refresh={refresh}/></div>
       {teamWarning&&<p role="alert" className="source-error">{t('Source added, but team assignment is unconfirmed. Check the source team before retrying assignment.','Источник добавлен, но назначение команды не подтверждено. Проверьте команду источника перед повторным назначением.')} <button type="button" onClick={()=>setTeamWarning(false)}>{t('Dismiss','Закрыть')}</button></p>}
       {added&&<div className="source-added-notice" role="status" aria-live="polite"><span>{t('Source ','Источник ')}<strong>{added.name}</strong>{t(' added',' добавлен')}</span><button type="button" aria-label={t('Dismiss notification','Закрыть уведомление')} onClick={()=>setAdded(null)}>×</button></div>}
       <ResourceNotice
@@ -106,16 +138,25 @@ export function SourcesListPage() {
         name="Diagnostics"
         retry={diagnostics.refresh}
       />
-      <SourcesBulkActions selected={result.rows.map(r=>r.source).filter(s=>selected.has(s.source_instance))} refresh={refresh}/>
-      <SourceFilters
-        query={result.query}
-        change={change}
-      />
+      {(providers.pf.error||providers.cloud.error)&&<p role="status">{t('Some providers are unavailable','Часть источников недоступна')} <button className="plain" onClick={providers.refresh}>{tr('Retry')}</button></p>}
+      <div className="registry-tools">
+        <div className="green-filters provider-filters" role="group" aria-label={t('Platform','Платформа')}>
+          {options.map(o=><button key={o.key} type="button" aria-pressed={(vendor||query.provider)===o.key} onClick={()=>change('provider',o.key)}>
+            {o.label} <small>{sources.data?o.count:'…'}</small>
+           </button>)}
+        </div>
+      </div>
+      <div className="list-tools">
+        <Search label={tr('Search sources')} value={query.q} change={v=>change('q',v)}/>
+        <RefreshControl loading={sources.loading||diagnostics.loading||providers.pf.loading||providers.cloud.loading} refresh={refresh}/>
+        {canSelect && <SourcesBulkActions available={sources.data??[]} providers={providers.rows} complete={!!sources.data&&!sources.error&&!sources.loading&&!!providers.pf.data&&providers.pf.data.items.length===providers.pf.data.count&&!providers.pf.loading&&!providers.pf.error&&!!providers.cloud.data&&!providers.cloud.error&&!providers.cloud.loading} close={()=>setBulk(false)} refresh={refresh}/>}
+        <Pagination page={result.page} size={result.query.size} total={result.total} change={change}/>
+      </div>
       {sources.loading && !sources.data ? (
         <LoadingState table label={tr("Loading sources…")} />
       ) : (
         sources.data &&
-        (sources.data.length === 0 ? (
+        (sources.data.length === 0 && !providers.rows.length ? (
           <EmptyState title={tr("No sources have been registered.")}>
             {canRegister && <Link to="/sources/add">{tr("Add Source")}{" "}</Link>}
           </EmptyState>
@@ -125,7 +166,7 @@ export function SourcesListPage() {
           </EmptyState>
         ) : (
           <>
-            <div
+            <div ref={table} key={location.search}
               className="source-table source-list-table scroll-region"
               tabIndex={0}
               role="region"
@@ -136,38 +177,44 @@ export function SourcesListPage() {
                   {tr("Registered sources with configuration and diagnostic evidence")}{" "}</caption>
                 <thead>
                   <tr>
-                    <th scope="col"><input type="checkbox" aria-label={t("Select this page","Выбрать эту страницу")} checked={result.rows.length>0&&result.rows.every(r=>selected.has(r.source.source_instance))} onChange={e=>setSelected(new Set(e.target.checked?result.rows.map(r=>r.source.source_instance):[]))}/></th>
                     {heading("Source", "name")}
-
+                    <th scope="col">{t("Platform","Платформа")}</th>
                     {heading("Last result", "attention")}
                     <th scope="col">{tr("Schedule")}{" "}</th>
 
                   </tr>
                 </thead>
                 <tbody>
+                  {external.map(row=><tr key={row.id}>
+                    <th scope="row"><Link onClick={()=>remember(row.to)} to={row.to}>{row.name}</Link><small>{row.subtitle}</small></th>
+                    <td className="registry-platform"><span><ProviderIcon provider={row.kind}/>{row.kind==='selectel'?'Selectel':'pfSense'}</span></td>
+                    <td className="registry-result"><Link to={row.to}><span className={'badge badge-'+(row.error?'danger':row.kind==='pfsense'?'neutral':'success')}>{row.state}</span></Link></td>
+                    <td>{row.kind==='pfsense'?<ScheduleCell pf id={row.id.slice(3)} revision={providers.pf.received}/>:row.schedule}</td>
+                  </tr>)}
                   {result.rows.map(
                     ({ source: s, diagnostic: d }) => (
-                      <tr key={s.source_instance}><td><input type="checkbox" aria-label={t("Select ","Выбрать ")+s.name} checked={selected.has(s.source_instance)} onChange={e=>setSelected(before=>{const next=new Set(before);e.target.checked?next.add(s.source_instance):next.delete(s.source_instance);return next;})}/></td>
+                      <tr key={s.source_instance}>
                         <th scope="row">
                           <Link
-                            to={sourcePath(s.source_instance)}
-                            onClick={()=>{try{sessionStorage.setItem("sources-scroll:"+location.search,String(window.scrollY));}catch{/* Optional browser storage. */}}}
+                            title={[s.address,s.site_slug,s.cluster_name].filter(Boolean).join(" · ")} to={sourcePath(s.source_instance)}
+                            onClick={()=>remember(sourcePath(s.source_instance))}
                             state={{
                               from: location.pathname + location.search,
                             }}
                           >
                             {s.name}
                           </Link>
-<small>{s.site_slug} · {s.cluster_name}</small>
+                          <small className="sr-only" title={s.address}>{[s.site_slug,s.cluster_name].filter(x=>x&&x!==s.name).join(' · ')}</small>
                           {!s.enabled && <small>{tr("Source disabled")}{" "}</small>}
                         </th>
 
-                        <td><SourceResult evidence={d}/></td>
+                        <td className="registry-platform"><span><ProviderIcon provider={s.type}/>{s.type==='esxi'?'ESXi':'Proxmox'}</span></td>
+                        <td className="registry-result"><SourceResult evidence={d}/></td>
                         <td>
                           {s.enabled && s.sync_enabled ? (
-                            <>{tr("Every")}{" "}{interval(s.sync_interval_seconds)}</>
+                            <><ScheduleCell id={s.source_instance} revision={sources.received}/></>
                           ) : (
-                            tr("Automatic sync off")
+                            <span title={tr("Automatic sync off")}>{t('Off','Выкл.')}</span>
                           )}
                           {!s.enabled && s.sync_enabled && (
                             <small>{tr("Configured on; source disabled")}{" "}</small>
@@ -175,7 +222,7 @@ export function SourcesListPage() {
                           {d?.next_expected_at &&
                             s.enabled &&
                             s.sync_enabled && (
-                              <small className="secondary-cell">
+                              <small className="sr-only">
                                 {tr("Expected")}{" "}{" "}
                                 <Timestamp value={d.next_expected_at} />
                               </small>
@@ -188,17 +235,11 @@ export function SourcesListPage() {
                 </tbody>
               </table>
             </div>
-            <Pagination
-              page={result.page}
-              size={result.query.size}
-              total={result.total}
-              change={change}
-            />
           </>
         ))
       )}
-      <p className="muted evidence">
-        {tr("Sources received")}{" "}<Timestamp value={sources.received} /> {tr("· Diagnostics checked")}{" "}<Timestamp value={diagnostics.data?.generated_at} />{tr(". Configuration is not a connectivity check.")}{" "}</p>
+
+      <div className="list-foot">        <Pagination page={result.page} size={result.query.size} total={result.total} change={change}/></div>
     </main>
   );
 }

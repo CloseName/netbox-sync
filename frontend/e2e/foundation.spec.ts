@@ -60,11 +60,7 @@ test("direct routes, active navigation, Back/Forward and refresh", async ({
   await expect(
     page.getByRole("heading", { name: "Sources", exact: true }),
   ).toBeVisible();
-  await expect(
-    page
-      .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: /^Proxmox/ }),
-  ).toHaveAttribute("aria-current", "page");
+  await expect(page.locator('.provider-filters button[aria-pressed=true]')).toContainText('Proxmox');
   await page.getByRole("link", { name: "Source 051", exact: true }).click();
   await expect(page).toHaveURL(/sources\/source-51$/);
   await expect(page.getByRole("heading", { name: "Source 051" })).toBeVisible();
@@ -109,15 +105,13 @@ test("sources filters, pagination, no results, schedule off vs disabled", async 
 }) => {
   await fixture(page, 55);
   await page.goto("/sources");
-  await expect(page.getByText("1–25 of 55")).toBeVisible();
+  await expect(page.getByText("1–50 of 55")).toBeVisible();
   await expect(
     page.getByRole("row").filter({ hasText: "Source 002" }),
   ).toContainText("Source disabled");
-  await expect(
-    page.getByRole("row").filter({ hasText: "Source 003" }),
-  ).toContainText("Automatic sync off");
+  await expect(page.getByRole("row").filter({ hasText: "Source 003" }).getByTitle("Automatic sync off")).toBeVisible();
   await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.getByText("26–50 of 55")).toBeVisible();
+  await expect(page.getByText("51–55 of 55")).toBeVisible();
   await page.getByLabel("Search sources").fill("absent");
   await expect(page.getByText("No sources match these filters.")).toBeVisible();
   await page.screenshot({
@@ -127,7 +121,7 @@ test("sources filters, pagination, no results, schedule off vs disabled", async 
   await page.getByLabel("Search sources").fill("");
   await expect(page.getByRole("button", {name:"Clear filters",exact:true})).toHaveCount(0);
   await page.goto("/sources?provider=esxi");
-  await expect(page.getByText("1–25 of 27")).toBeVisible();
+  await expect(page.getByText("1–27 of 27")).toBeVisible();
 });
 test("overview healthy, unknown, stale and partial error preserve epistemic boundaries", async ({
   page,
@@ -158,7 +152,7 @@ test("diagnostics unavailable preserves sources and never labels them healthy", 
     page.getByRole("link", { name: "Source 001", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("table").getByText("Status unavailable", { exact: true }),
+    page.locator("tbody").getByText("Status unavailable", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("table")).not.toContainText("Healthy");
   await page.screenshot({
@@ -191,9 +185,7 @@ for (const width of [1440, 1280, 1024, 768])
       ),
     ).toBeTruthy();
     if (width === 768) {
-      await page
-        .getByRole("button", { name: "Navigation", exact: true })
-        .click();
+
       await expect(
         page.getByRole("navigation", { name: "Main navigation" }),
       ).toBeVisible();
@@ -202,9 +194,8 @@ for (const width of [1440, 1280, 1024, 768])
       path: "test-results/sources-" + width + ".png",
       fullPage: true,
     });
-    await page.goto("/");
-    await expect(page.getByRole("heading", {name:"Next scheduled runs",exact:true})).toBeVisible();
-    await expect(page.locator(".overview-grid").getByRole("link", {name:"Source 001",exact:true}).first()).toBeVisible();
+  await page.goto('/runs');
+  await expect(page.locator('.by-source').getByRole('link',{name:'Source 001',exact:true}).first()).toBeVisible();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -227,7 +218,8 @@ test("one source and successful overview", async ({ page }) => {
   });
   await page.goto("/");
   await expect(page.getByText("No source attention items reported.")).toBeVisible();
-  await expect(page.locator(".overview-grid .badge").filter({hasText:"Completed"})).toBeVisible();
+  await page.goto('/runs?view=journal');
+  await expect(page.locator(".run-table .badge").filter({hasText:"Completed"}).first()).toBeVisible();
 });
 test("source route remount isolates late discovery results", async ({
   page,
@@ -288,7 +280,9 @@ test("loading sources stays unknown and empty history is explicit", async ({
   await expect(page.getByText("No source attention items reported.")).toHaveCount(0);
   await release();
   await expect(page.getByText("No source attention items reported.")).toBeVisible();
-  await expect(page.getByRole("heading", {name:"Next scheduled runs", exact:true})).toBeVisible();
+  await page.goto('/runs');
+  await expect(page.locator('.by-source').getByRole('link',{name:'Source 001',exact:true}).first()).toBeVisible();
+  await page.goto('/runs?view=journal');
   await expect(page.getByText("No runs have been recorded yet.")).toBeVisible();
 });
 test("history failure leaves independent overview sections available", async ({
@@ -298,14 +292,14 @@ test("history failure leaves independent overview sections available", async ({
   await page.route("**/api/v1/runs?*", (route) =>
     route.fulfill({ status: 503, json: {} }),
   );
-  await page.goto("/");
-  await expect(page.getByRole("heading", {name:"Next scheduled runs", exact:true})).toBeVisible();
-  await expect(page.locator(".overview-grid section").filter({has:page.getByRole("heading", {name:"Next scheduled runs",exact:true})}).getByRole("link", {name:"Source 001",exact:true})).toBeVisible();
+  await page.goto('/runs');
+  await expect(page.locator('.by-source').getByRole('link',{name:'Source 001',exact:true}).first()).toBeVisible();
+  await page.goto('/runs?view=journal');
   await expect(page.getByRole("alert")).toContainText(
-    "Run history unavailable",
+    "History could not be loaded",
   );
 });
-test("skip link and collapsed navigation are keyboard accessible", async ({
+test("skip link and compact navigation are keyboard accessible", async ({
   page,
 }) => {
   await fixture(page);
@@ -319,19 +313,22 @@ test("skip link and collapsed navigation are keyboard accessible", async ({
   ).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(page.locator("#content")).toBeFocused();
-  await page.getByRole("button", { name: "Navigation", exact: true }).focus();
+  await page.getByRole("navigation",{name:"Main navigation"}).getByRole('link',{name:'Sources',exact:true}).focus();
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByRole("button", { name: "Navigation", exact: true }),
-  ).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#content")).toBeFocused();
 });
 
 
 test('source list preserves query and scroll after visiting a source',async({page})=>{
  await fixture(page,55);await page.setViewportSize({width:1280,height:720});
  await page.goto('/sources?size=25');const target=page.getByRole('link',{name:'Source 025',exact:true});
- await target.scrollIntoViewIfNeeded();const offset=await page.evaluate(()=>scrollY);expect(offset).toBeGreaterThan(0);
+ const list=page.locator('.source-list-table');
+ await target.scrollIntoViewIfNeeded();
+ const offset=await list.evaluate(el=>el.scrollTop);
+ expect(offset).toBeGreaterThan(0);
  await target.click();await expect(page).toHaveURL(/source-25$/);
  await page.getByRole('link',{name:'Back to sources',exact:true}).click();await expect(page).toHaveURL(/sources\?size=25$/);
- await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThanOrEqual(offset-2);
+ await expect(target).toBeFocused();
+ await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThanOrEqual(offset-2);
+ await expect(target).toBeInViewport();
 });
