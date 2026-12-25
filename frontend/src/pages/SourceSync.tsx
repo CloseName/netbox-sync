@@ -319,8 +319,8 @@ export function SourceSync({
       {!historyLoaded&&<p role={historyError?'alert':'status'}>{tr(historyError?'Run history unavailable. Confirmation is disabled until it can be checked.':'Loading run history…')}</p>}
       {consumed&&!uncertain&&<p className="sync-attention">{tr('This plan has been used. Inspect the run and build a fresh plan from current NetBox state before confirming further changes.')}</p>}
       <div ref={feedback} tabIndex={-1}>
-        {expiredPlan&&!uncertain&&<p className="sync-attention" role="status">{tr('The saved plan has expired. This is not a synchronization failure.')} {planOperation?.finished_at&&<Timestamp value={planOperation.finished_at}/>}<br/>{canPlan?tr('Build a new plan when you want to sync manually.'):tr('An Operator or Admin can build a new plan.')}</p>}
-        {planningError && !uncertain && (
+        {expiredPlan&&!consumed&&!result&&!uncertain&&phase==="idle"&&<p className="sync-attention" role="status">{tr('The saved plan has expired. This is not a synchronization failure.')} {planOperation?.finished_at&&<Timestamp value={planOperation.finished_at}/>}<br/>{canPlan?tr('Build a new plan when you want to sync manually.'):tr('An Operator or Admin can build a new plan.')}</p>}
+        {planningError && !expiredPlan && !uncertain && (
           <div className={historicalPlan?"sync-attention":"source-error"} role={historicalPlan?"status":"alert"}>
             {historicalPlan&&<p>{tr("Earlier planning attempt; a newer run is shown in history.")}</p>}
             {planOperation?.finished_at&&<Timestamp value={planOperation.finished_at}/>}
@@ -378,7 +378,7 @@ export function SourceSync({
           </section>
         )}
       </div>
-      {!plan && !uncertain && phase !== "planning" && !planningError && (
+      {!plan && !expiredPlan && !result && !consumed && !planOperation && !operationError && historyLoaded && !uncertain && phase === "idle" && !planningError && (
         <div className="source-panel">
           <h3>{tr("No plan yet")}{" "}</h3>
           <p>
@@ -386,7 +386,7 @@ export function SourceSync({
         </div>
       )}
       {!uncertain && safetyLoaded && usable && plan?.value.apply_allowed && !consumed && historyLoaded && phase === "idle" && (
-        <p className="sr-only" role="status">{tr("Plan ready for review.")}{" "}</p>
+        <p role="status">{tr("Plan ready for review.")}{" "}</p>
       )}
       {plan && (
         <PlanReview

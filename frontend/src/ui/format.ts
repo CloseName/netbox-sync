@@ -14,7 +14,7 @@ export function duration(ms: number | null): string {
 }
 export function exactTime(value: string): string {
   const date=new Date(value);
-  return Number.isNaN(date.getTime())?"—":date.toLocaleString(language(), { timeZone: "Europe/Moscow", hour12:false })+" МСК";
+  return Number.isNaN(date.getTime())?"—":date.toLocaleString(language(), { timeZone: "Europe/Moscow", hour12:false })+(language()==='ru'?' МСК':' MSK');
 }
 export function relativeTime(value: string, now = Date.now()): string {
   const seconds = Math.round((new Date(value).getTime() - now) / 1000);

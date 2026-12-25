@@ -144,3 +144,26 @@ body .runs-workspace .pagination select{width:auto;margin:0}
 body dialog.bulk-picker .review-list section .bulk-warning{font-size:14px}
 body .rc-settings table td,body .rc-settings table th{overflow-wrap:anywhere}
 body dialog.bulk-picker .review-list input{margin-top:7px}
+
+/* Shared desktop registry and provider cards */
+body :is(.source-list-table,.run-table,.by-source) tbody tr{cursor:pointer}
+body :is(.source-list-table,.by-source,.run-table,.user-table) tbody :is(th,td){height:58px;vertical-align:middle;padding-block:9px;font-size:14px}
+body :is(.registry-result,.by-source td) small{display:block;color:var(--muted);font-size:13px}
+body .add-source-workspace .provider-picker{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+body .cloud-form,body .selectel-form{max-width:860px;margin-inline:auto;padding:24px}
+body .cloud-form fieldset,body .selectel-form form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;border:0;padding:0;margin:20px 0}
+body :is(.cloud-form,.selectel-form,.account-schedule) label{display:grid;gap:6px;margin:0}
+body .selectel-form form :is(p,.actions){grid-column:1/-1}
+body .cloud-form .page-actions{display:flex;justify-content:space-between}
+body :is(.pf-workspace,.selectel-workspace){width:min(100%,1220px);margin-inline:auto;overflow-wrap:anywhere}
+body .selectel-workspace .account-card:only-child{width:100%;max-width:820px}
+body .selectel-workspace .account-cards:has(>.account-card:only-child){display:block}
+body .selectel-workspace .account-card button{width:fit-content;max-width:100%}
+body .selectel-workspace .account-schedule form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+body .account-schedule form :is(button,p){grid-column:1/-1}
+body .selectel-workspace .list-tools{align-items:flex-end}
+body .selectel-workspace .list-tools input{flex:1}
+body .selectel-workspace .observations{max-height:52vh;overflow:auto}
+body .selectel-workspace .observations th{overflow-wrap:anywhere}
+body .selectel-workspace .observations thead th{position:sticky;top:0;background:var(--surface-muted)}
+body .selectel-workspace .account-card details ul{max-height:32vh;overflow:auto}

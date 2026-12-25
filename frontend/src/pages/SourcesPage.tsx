@@ -70,7 +70,7 @@ export function SourcesPage() {
   const location = useLocation();
   const [from] = useState(() =>
     typeof location.state?.from === "string" &&
-    /^\/sources(?:\?|$)/.test(location.state.from)
+    /^\/(?:sources|runs)(?:\?|$)/.test(location.state.from)
       ? location.state.from
       : "/sources",
   );
@@ -118,7 +118,7 @@ export function SourcesPage() {
       <nav aria-label={tr("Breadcrumb")}>
         <ol className="breadcrumbs">
           <li>
-            <Link to={from}><span aria-hidden="true">← </span>{tr("Back to sources")}{" "}</Link>
+            <Link to={from}><span aria-hidden="true">← </span>{tr(from.startsWith("/runs")?"Back to runs":"Back to sources")}{" "}</Link>
           </li>
           <li className="sr-only" aria-current="page">{detail?.name??sourceInstance}</li>
           </ol>

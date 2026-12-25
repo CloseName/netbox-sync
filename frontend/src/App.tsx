@@ -93,7 +93,7 @@ export function App() {
             {manageIdentity&&<NavLink to="/users"><NavIcon path="/users"/>{language==='ru'?'Пользователи':'Users'}</NavLink>}
             <NavLink to="/settings" className={location.pathname==='/system'?'active':''}><NavIcon path="/settings"/>{tr('Settings')}</NavLink>
           </div>}
-          <span className="side-version">NetBox Sync · v1.0 RC4</span>
+          <span className="side-version">NetBox Sync · v1.0 RC5</span>
         </nav>
         <div className="app-content" id="content" ref={content} tabIndex={-1}>
           {!sourceDetail && crumbs.length>1 && !location.pathname.startsWith('/settings') && (

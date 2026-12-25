@@ -22,6 +22,7 @@ import {
   Timestamp,
 } from "../ui/primitives";
 import {ScheduleCell} from "../ui/ScheduleCell";
+import {openRow} from "../ui/rowNavigation";
 import { composeSources, querySources } from "../ui/operations";
 import { sourcePath } from "../ui/routes";
 export function SourcesListPage() {
@@ -42,6 +43,7 @@ export function SourcesListPage() {
   const [added,setAdded]=useState<{name:string;id:string;teamUnconfirmed?:boolean}|null>(location.state?.addedSource??null);
   useEffect(()=>{if(!added)return;const timer=setTimeout(()=>setAdded(null),10000);return()=>clearTimeout(timer);},[added]);
   useEffect(()=>{if(location.state?.addedSource)navigate(location.pathname+location.search,{replace:true,state:null});},[location,navigate]);
+  const pending=providers.loading||sources.loading||diagnostics.loading;
   const filters=new URLSearchParams(params);
   if(!filters.has('size'))filters.set('size','50');
   const vendor=['pfsense','selectel'].includes(params.get('provider')||'')?params.get('provider'):null;
@@ -50,14 +52,24 @@ export function SourcesListPage() {
   const {query}=querySources([],filters);
   const extra=providers.rows.filter(row=>
     (!vendor||row.kind===vendor)&&!query.provider&&!query.health&&!query.site&&!query.schedule&&
-    (!query.attention||query.attention===(row.kind==='pfsense'?'unknown':row.error?'yes':'no'))&&
-    [row.name,row.subtitle,row.kind].join(' ').toLowerCase().includes(query.q.toLowerCase().trim()));
+    (!query.attention||query.attention===(row.unknown?'unknown':row.error?'yes':'no'))&&
+    [row.name,row.subtitle,row.kind,row.search].join(' ').toLowerCase().includes(query.q.toLowerCase().trim()));
   const sorted=querySources(vendor?[]:all,filters,true);
   const total=extra.length+sorted.total;
   const page=Math.min(query.page,Math.max(1,Math.ceil(total/query.size)));
   const start=(page-1)*query.size;
-  const external=extra.slice(start,start+query.size);
-  const result={query,total,page,rows:sorted.rows.slice(Math.max(0,start-extra.length),Math.max(0,start+query.size-extra.length))};
+  // Sort the combined collection before paging, including cloud and VM rows.
+  const combined=[...sorted.rows.map(host=>({host,name:host.source.name,
+   priority:host.attention?.priority,last:host.diagnostic?.latest_run?.started_at,next:host.diagnostic?.next_expected_at})),
+   ...extra.map(provider=>({provider,name:provider.name,priority:provider.error?(provider.level==='danger'?2:6):undefined,last:provider.last,next:provider.next}))];
+  const direction=query.direction==='desc'?-1:1;
+  combined.sort((a,b)=>{
+    const key=query.sort==='attention'?'priority':query.sort==='last'||query.sort==='next'?query.sort:'name';
+    const av=a[key],bv=b[key];
+    if(av==null||bv==null)return av==null&&bv==null?a.name.localeCompare(b.name):av==null?1:-1;
+    return direction*(typeof av==='number'&&typeof bv==='number'?av-bv:String(av).localeCompare(String(bv)));
+  });
+  const result={query,total,page,rows:combined.slice(start,start+query.size)};
   const counts={esxi:all.filter(r=>r.source.type==='esxi').length,proxmox:all.filter(r=>r.source.type==='proxmox').length};
   const options=[
     {label:t('All','Все'),key:'',count:all.length+providers.rows.length},
@@ -66,7 +78,7 @@ export function SourcesListPage() {
     {label:'pfSense',key:'pfsense',count:providers.pf.data?.count},
   ];
 
-  const {table,remember} = useSourcePosition(location.search, !!sources.data && !diagnostics.loading);
+  const {table,remember} = useSourcePosition(location.search, !!sources.data && !pending);
   // Browser history changes before React commits a navigation transition.
   // Read that URL so rapid filter edits cannot resurrect a just-cleared query.
   const change = (key: string, value: string) => {
@@ -142,7 +154,7 @@ export function SourcesListPage() {
       <div className="registry-tools">
         <div className="green-filters provider-filters" role="group" aria-label={t('Platform','Платформа')}>
           {options.map(o=><button key={o.key} type="button" aria-pressed={(vendor||query.provider)===o.key} onClick={()=>change('provider',o.key)}>
-            {o.label} <small>{sources.data?o.count:'…'}</small>
+            {o.label} <small>{!pending?o.count:'…'}</small>
            </button>)}
         </div>
       </div>
@@ -150,9 +162,9 @@ export function SourcesListPage() {
         <Search label={tr('Search sources')} value={query.q} change={v=>change('q',v)}/>
         <RefreshControl loading={sources.loading||diagnostics.loading||providers.pf.loading||providers.cloud.loading} refresh={refresh}/>
         {canSelect && <SourcesBulkActions available={sources.data??[]} providers={providers.rows} complete={!!sources.data&&!sources.error&&!sources.loading&&!!providers.pf.data&&providers.pf.data.items.length===providers.pf.data.count&&!providers.pf.loading&&!providers.pf.error&&!!providers.cloud.data&&!providers.cloud.error&&!providers.cloud.loading} close={()=>setBulk(false)} refresh={refresh}/>}
-        <Pagination page={result.page} size={result.query.size} total={result.total} change={change}/>
+        {!pending&&<Pagination page={result.page} size={result.query.size} total={result.total} change={change}/>}
       </div>
-      {sources.loading && !sources.data ? (
+      {pending ? (
         <LoadingState table label={tr("Loading sources…")} />
       ) : (
         sources.data &&
@@ -184,15 +196,19 @@ export function SourcesListPage() {
 
                   </tr>
                 </thead>
-                <tbody>
-                  {external.map(row=><tr key={row.id}>
-                    <th scope="row"><Link onClick={()=>remember(row.to)} to={row.to}>{row.name}</Link><small>{row.subtitle}</small></th>
+                <tbody onClick={openRow}>
+                   {result.rows.map(item=>{
+                    if('provider' in item){
+                     const row=item.provider;
+                     return <tr key={row.id}>
+                    <th scope="row"><Link onClick={()=>remember(row.to)} to={row.to} state={{from:location.pathname+location.search}}>{row.name}</Link><small>{row.subtitle}</small></th>
                     <td className="registry-platform"><span><ProviderIcon provider={row.kind}/>{row.kind==='selectel'?'Selectel':'pfSense'}</span></td>
-                    <td className="registry-result"><Link to={row.to}><span className={'badge badge-'+(row.error?'danger':row.kind==='pfsense'?'neutral':'success')}>{row.state}</span></Link></td>
-                    <td>{row.kind==='pfsense'?<ScheduleCell pf id={row.id.slice(3)} revision={providers.pf.received}/>:row.schedule}</td>
-                  </tr>)}
-                  {result.rows.map(
-                    ({ source: s, diagnostic: d }) => (
+                    <td className="registry-result"><Link to={row.to} onClick={()=>remember(row.to)} state={{from:location.pathname+location.search}}><span className={'badge badge-'+(row.level)}>{row.state}</span></Link>{row.reason&&<small>{row.reason}</small>}</td>
+                    <td>{row.schedule}</td>
+                  </tr>;
+                    }
+                    const {source:s,diagnostic:d}=item.host;
+                    return (
                       <tr key={s.source_instance}>
                         <th scope="row">
                           <Link
@@ -205,11 +221,11 @@ export function SourcesListPage() {
                             {s.name}
                           </Link>
                           <small className="sr-only" title={s.address}>{[s.site_slug,s.cluster_name].filter(x=>x&&x!==s.name).join(' · ')}</small>
-                          {!s.enabled && <small>{tr("Source disabled")}{" "}</small>}
+
                         </th>
 
                         <td className="registry-platform"><span><ProviderIcon provider={s.type}/>{s.type==='esxi'?'ESXi':'Proxmox'}</span></td>
-                        <td className="registry-result"><SourceResult evidence={d}/></td>
+                        <td className="registry-result">{s.enabled?<SourceResult evidence={d}/>:<span className="muted">{tr("Source disabled")}</span>}</td>
                         <td>
                           {s.enabled && s.sync_enabled ? (
                             <><ScheduleCell id={s.source_instance} revision={sources.received}/></>
@@ -230,8 +246,8 @@ export function SourcesListPage() {
                         </td>
 
                       </tr>
-                    ),
-                  )}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -239,7 +255,7 @@ export function SourcesListPage() {
         ))
       )}
 
-      <div className="list-foot">        <Pagination page={result.page} size={result.query.size} total={result.total} change={change}/></div>
+      <div className="list-foot">        {!pending&&<Pagination page={result.page} size={result.query.size} total={result.total} change={change}/>}</div>
     </main>
   );
 }

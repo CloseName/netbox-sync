@@ -158,4 +158,7 @@ test('journal paging keeps the selected size and supports returning from the bot
  await pager.last().locator('button').nth(1).click();
  await expect(pager.first()).toContainText('11–20');
  await expect(pager.first().locator('select')).toHaveValue('10');
+ await page.locator('.run-table tbody tr a').first().click();
+ await page.getByRole('link',{name:'К запускам'}).click();
+ await expect(pager.first()).toContainText('11–20');
 });

@@ -9,25 +9,25 @@ import {exactTime} from './format';
 import type {SourceRow} from './operations';
 
 // Only the presentation groups differ. The diagnostic priority is owned by attention().
-type Account={account:string;name:string;status:string;error?:string;deleted?:boolean;finished_at?:number};
-type IssueRow=Omit<SourceRow,'source'>&{source:Pick<SourceRow['source'],'name'|'address'|'source_instance'|'cluster_name'>;account?:Account};
+import type {ProviderRow} from './Providers';
+type IssueRow=Omit<SourceRow,'source'>&{source:Pick<SourceRow['source'],'name'|'address'|'source_instance'|'cluster_name'>;account?:ProviderRow};
 function isError(row: IssueRow) {
   return row.attention!.priority <= 2 ||
     ['FAILED','FAILED_BEFORE_WRITE','BLOCKED'].includes(row.diagnostic?.latest_run?.status ?? '');
 }
 
-export function AttentionQueue({rows:hosts,accounts,toolbar,available}: {accounts?:Account[];rows: SourceRow[];toolbar:ReactNode;available:boolean}) {
+export function AttentionQueue({rows:hosts,accounts,toolbar,available}: {accounts?:ProviderRow[];rows: SourceRow[];toolbar:ReactNode;available:boolean}) {
   const [language] = useLanguage();
   const t = (en: string, ru: string) => language === 'ru' ? ru : en;
   const [group, setGroup] = useState(0);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState('');
   const query = search.trim().replace(/^[№#]\s*/, '').toLowerCase();
-  const cloud:IssueRow[]=(accounts??[]).filter(a=>!a.deleted&&(a.error||a.status==='attention')).map(account=>({
-    source:{source_instance:'selectel:'+account.account,name:account.name,address:account.account,cluster_name:'Selectel'},
-    account,attention:{priority:2,label:'Collection needs checking.'}
+  const cloud:IssueRow[]=(accounts??[]).filter(a=>a.error).map(account=>({
+    source:{source_instance:account.id,name:account.name,address:account.subtitle,cluster_name:account.kind},
+    account,attention:{priority:account.level==='danger'?2:6,label:account.reason||account.state}
   }));
-  const rows:IssueRow[]=[...hosts,...cloud];
+  const rows:IssueRow[]=[...hosts,...cloud].sort((a,b)=>a.attention!.priority-b.attention!.priority);
   const matches = rows.filter(({source, diagnostic, attention}) =>
     !query || [source.name, source.source_instance, source.address, source.cluster_name,
       diagnostic?.latest_run?.run_id, tr(attention!.label)]
@@ -47,8 +47,8 @@ export function AttentionQueue({rows:hosts,accounts,toolbar,available}: {account
     : delayed ? 'Check the schedule and the last run before changing the interval.'
     : 'Open the source to check access and the last operation.';
   const account=current?.account;
-  const source=account?'/sources/selectel#account-'+account.account:current&&sourcePath(current.source.source_instance);
-  const title = account?'Selectel · '+tr('Collection needs checking.'):issue?.priority === 3 ? t('Run completion needs checking','Проверь завершение запуска')
+  const source=account?account.to:current&&sourcePath(current.source.source_instance);
+  const title = account?(account.kind==='pfsense'?'pfSense':'Selectel')+' · '+issue?.label:issue?.priority === 3 ? t('Run completion needs checking','Проверь завершение запуска')
     : uncertain ? t('Write outcome unconfirmed','Результат записи не подтверждён')
     : issue ? tr(issue.label) : '';
   return <>
@@ -62,12 +62,12 @@ export function AttentionQueue({rows:hosts,accounts,toolbar,available}: {account
         change={q=>{setSearch(q);setSelected('')}}/>
       {toolbar}
     </div>
-    {!available&&!cloud.length ? <p role="status" className="quiet-empty">{tr('Source attention cannot be fully evaluated.')}</p>
+    {!available&&!rows.length ? <p role="status" className="quiet-empty">{tr('Source attention cannot be fully evaluated.')}</p>
     : !rows.length ? <p role="status" className="quiet-empty">{tr('No source attention items reported.')}</p>
     : current && issue ? <div className="attention-layout">
       <div className="attention-queue" key={group + ':' + search} role="group" aria-label={tr('Action required')}>
         {visible.map(row=>{
-          const time = row.account?.finished_at?new Date(row.account.finished_at*1000).toISOString():row.diagnostic?.latest_run?.started_at;
+          const time = row.account?.last??row.diagnostic?.latest_run?.started_at;
           return <button key={row.source.source_instance} type="button"
             aria-pressed={row===current} aria-controls="issue-panel"
             onClick={()=>{
@@ -94,7 +94,7 @@ export function AttentionQueue({rows:hosts,accounts,toolbar,available}: {account
         <Link to={account?source:source+(evidence?.plan_blocked?'/sync':'#diagnostics')}>{current.source.name}</Link>
         {uncertain&&<p>{t('Changes may already be in NetBox. Verify the outcome before retrying.','Часть изменений могла попасть в NetBox. Проверь результат перед повторной записью.')}</p>}
         <div className="issue-advice"><strong>{t('What to check','Что проверить')}</strong>
-          <p>{account?t('Check the last import in the Selectel account before retrying.','Сверь результат последнего импорта в аккаунте Selectel до повторного запуска.'):uncertain?t('Compare the run journal with NetBox objects.','Сверь журнал запуска с объектами в NetBox.'):tr(next)}</p>
+          <p>{account?.kind==='pfsense'?t('Open the VM and check the last collection and connection settings.','Открой ВМ и проверь последний сбор и параметры подключения.'):account?t('Check the last import in the Selectel account before retrying.','Сверь результат последнего импорта в аккаунте Selectel до повторного запуска.'):uncertain?t('Compare the run journal with NetBox objects.','Сверь журнал запуска с объектами в NetBox.'):tr(next)}</p>
           {evidence?.latest_success_at && <small>{t('Last success','Последний успех')} · <Timestamp value={evidence.latest_success_at}/></small>}
         </div>
         <div className="page-actions">

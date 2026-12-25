@@ -85,3 +85,26 @@ def routes(settings):
         return call(vm_id, "schedule", request, payload.model_dump())
 
     return router
+
+
+def with_status(page, socket, request):
+    """Join authorized summaries to the discovered page without per-row RPCs."""
+    items = page["items"]
+    if not items:
+        return page
+    try:
+        states = control(
+            socket,
+            {
+                "action": "pfsense",
+                "operation": "statuses",
+                "ids": [row["id"] for row in items],
+                "session": request.cookies.get(COOKIE),
+            },
+            response_limit=131072,
+        )["result"]
+    except ControlError:
+        states = {}
+    for row in items:
+        row["connection"] = states.get(str(row["id"]), {"status": "UNAVAILABLE"})
+    return page

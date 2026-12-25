@@ -35,6 +35,7 @@ import {
 
 import type { Source } from "../api/sources";
 
+import {SelectelWizard} from './SelectelWizard';
 import { Link, useNavigate, useSearchParams, useBlocker } from "react-router-dom";
 import { PageHeader } from "../ui/primitives";
 import { sourcePath } from "../ui/routes";
@@ -87,12 +88,19 @@ export function AddSourcePage() {
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const requested=Number(params.get('step')||1);
   const step=Math.min([1,2,3].includes(requested)?requested:1, token?(review?3:2):1);
-  const dirty=!!(connection.address||identity.user||identity.token||hasSecret||draft.name);
-  const blocker=useBlocker(({nextLocation})=>dirty&&!created&&nextLocation.pathname!=='/sources/add');
+  const cloud=canSelectel&&params.get('provider')==='selectel';
+  const [cloudDirty,setCloudDirty]=useState(false);
+  const [cloudBusy,setCloudBusy]=useState(false);
+  const [connected,setConnected]=useState('');
+
+  const dirty=!connected&&!!(cloudDirty||connection.address||identity.user||identity.token||hasSecret||draft.name);
+  const blocker=useBlocker(({nextLocation})=>cloudBusy||dirty&&!created&&nextLocation.pathname!=='/sources/add');
+  useEffect(()=>{if(connected)navigate('/sources/selectel#account-'+connected,{replace:true});},[connected,navigate]);
   const exitDialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{if(blocker.state==='blocked')exitDialog.current?.showModal();else exitDialog.current?.close();},[blocker.state]);
   useEffect(()=>{const leave=(event:BeforeUnloadEvent)=>{if(dirty&&!created){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',leave);return()=>window.removeEventListener('beforeunload',leave);},[dirty,created]);
   const go=(next:number)=>setParams({step:String(next)});
+  useEffect(() => { window.scrollTo(0, 0); }, [step, cloud]);
   function invalidate(){setRecoveryGeneration(value=>value+1);if(token)void cancelOnboarding(token).catch(()=>{});setToken('');setReview(false);setExpiresAt(null);}
   useEffect(()=>{if(created){remembered=null;saveSourceDraft(owner,null);navigate(restored?sourcePath(created.source_instance):'/sources',{replace:true,state:{addedSource:{name:created.name,id:created.source_instance,teamUnconfirmed}}});}},[created,navigate,teamUnconfirmed,restored]);
   useEffect(()=>{remembered=created?null:{owner:owner??'',type,connection,draft,preview,uncertain};
@@ -236,26 +244,32 @@ export function AddSourcePage() {
       {step===1&&<div className="provider-picker">
         {(['esxi','proxmox'] as const).map(provider=>{
           const name=provider==='esxi'?'VMware ESXi':'Proxmox VE';
-          return provider===type?<label key={provider} className="chosen">
+          return !cloud&&provider===type?<label key={provider} className="chosen">
             <ProviderIcon provider={provider}/><span aria-hidden="true">{name}</span>
             <select aria-label={tr("Source type")} disabled={busy} value={type} onChange={event=>chooseProvider(event.target.value as typeof type)}>
               <option value="proxmox">Proxmox VE</option>
               <option value="esxi">VMware ESXi</option>
             </select>
-          </label>:<button key={provider} type="button" disabled={busy} onClick={()=>chooseProvider(provider)}>
+          </label>:<button key={provider} type="button" disabled={busy||cloudBusy} onClick={()=>{
+            if(cloud)setParams({});
+            if(provider!==type)chooseProvider(provider);
+          }}>
             <ProviderIcon provider={provider}/>{name}
           </button>
         })}
-        {canSelectel&&<Link to="/sources/selectel?connect=1"><ProviderIcon provider="selectel"/>Selectel</Link>}
-        <Link to="/sources/pfsense"><ProviderIcon provider="pfsense"/>pfSense</Link>
+        {canSelectel&&<button type="button" className={cloud?'chosen':''} aria-pressed={cloud}
+          disabled={busy||cloudBusy} onClick={()=>{if(!cloud)setParams({provider:'selectel'})}}><ProviderIcon provider="selectel"/>Selectel</button>}
       </div>}
-      <nav className="wizard-steps" aria-label={t('Source setup steps','Шаги добавления источника')}>
+      {canSelectel&&(cloud||cloudDirty)&&<div hidden={!cloud}><SelectelWizard busy={cloudBusy} lock={setCloudBusy} dirty={setCloudDirty} done={setConnected} cancel={()=>navigate('/sources')}/></div>}
+      {!cloud&&<>
+      <nav className="wizard-steps"  aria-label={t('Source setup steps','Шаги добавления источника')}>
         {[t('Connection','Подключение'),t('Placement in NetBox','Размещение в NetBox'),t('Review','Проверка')].map((label,i)=><button type="button" key={i} aria-current={step===i+1?'step':undefined} disabled={busy||i+1>(token?(review?3:2):1)} onClick={()=>go(i+1)}><span>{i+1}</span>{label}</button>)}
-      </nav>
+      </nav></>}
       <dialog ref={exitDialog} onCancel={event=>{event.preventDefault();if(blocker.state==='blocked')blocker.reset();}}>
         <h2>{t('Your entered data will be lost','Введённые данные будут потеряны')}</h2>
         <div className="page-actions"><button autoFocus type="button" onClick={()=>{if(blocker.state==='blocked')blocker.reset();}}>{t('Stay','Остаться')}</button><button type="button" onClick={()=>{remembered=null;saveSourceDraft(owner,null);if(token)void cancelOnboarding(token).catch(()=>{});if(blocker.state==='blocked')blocker.proceed();}}>{t('Leave','Выйти')}</button></div>
       </dialog>
+      {!cloud&&<>
       <RegistrationContinuation key={String(uncertain)} language={language} done={setCreated} focusAttempt={uncertain&&draft.registration_id?{source:draft.source_instance,operation:draft.registration_id}:undefined}/>
       {step!==1&&validation.summary}
       {error&&canRecover&&hostConflicts.length>0&&<SourceIdentityRecords key={hostConflicts[0].source_instance} source={hostConflicts[0].source_instance}/>}
@@ -370,7 +384,7 @@ export function AddSourcePage() {
             </div>
             <div className="step-actions"><button type="button" onClick={()=>navigate('/sources')}>{t('Cancel','Отмена')}</button>
             <button className="primary" disabled={busy||(managed&&!connection.verify_ssl)}>
-              {busy?tr('Testing…'):t('Continue','Продолжить')} →
+              {busy?tr('Testing…'):t('Continue','Продолжить')} <span aria-hidden="true">→</span>
             </button></div>
             <details className="mini-access"><summary>{t('Prepare local access','Как подготовить локальный доступ')}</summary>
               {type==='esxi'?<ol><li>{t('In ESXi Host Client open Manage → Security & users → Users.','В ESXi Host Client открой Управление → Безопасность и пользователи → Пользователи.')}</li>
@@ -412,6 +426,7 @@ export function AddSourcePage() {
           </fieldset>}
         </form>
       )}
+      </>}
     </main>
   );
 }

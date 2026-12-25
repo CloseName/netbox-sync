@@ -17,7 +17,7 @@ export function completedWithLimitations(source?: SourceDiagnostic): boolean {
     && ['HEALTHY','DEGRADED'].includes(source.status);
 }
 export function attention(source?: SourceDiagnostic): Attention | null {
-  if (!source) return null;
+  if (!source || source.enabled===false) return null;
   if(source.outcome_unconfirmed)return {priority:1,label:"Outcome unknown"};
   if(source.plan_blocked)return {priority:2,label:"Plan blocked: conflicts detected"};
   const outcome = source.latest_run?.status;
@@ -77,7 +77,7 @@ export function composeSources(
   const index = diagnosticIndex(diagnostics);
   return sources.map((source) => {
     const diagnostic = index.get(source.source_instance);
-    return { source, diagnostic, attention: attention(diagnostic) };
+    return { source, diagnostic, attention: source.enabled ? attention(diagnostic) : null };
   });
 }
 export function sourceQuery(params: URLSearchParams) {

@@ -40,8 +40,8 @@ export function DiscoveryReview({
     (!query || matches(owner.name) || matches(name) || matches(detail) || addresses?.some(matches))) : [];
   const rows = component ? related.map(row=>row.owner) : result.items.filter(item=>
     (!classification || item.classification===classification) && (!kind || item.object_kind===kind) &&
-    (!query || matches(item.name) || item.properties?.addresses?.some(matches) ||
-      item.properties?.interfaces?.some(n=>n.addresses.some(matches))));
+    (!query || matches(item.name) || item.properties?.disks?.some(d=>matches(d.name)) || item.properties?.addresses?.some(matches) ||
+      item.properties?.interfaces?.some(n=>matches(n.name)||matches(n.mac_address??"")||n.addresses.some(matches))));
   const population=component?index[component].map(r=>r.owner):result.items.filter(item=>!kind||item.object_kind===kind);
   const current=Math.max(1,Math.min(page,Math.ceil(rows.length/size)));
   const kinds=[...new Set(result.items.map(item=>item.object_kind))];
