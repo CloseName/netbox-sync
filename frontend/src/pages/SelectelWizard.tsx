@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../ui/language';
-import { useResource } from '../ui/useResource';
+import { useCloud } from '../ui/CloudContext';
 import { connectionGeneration } from '../lib/selectelConnection';
-import { fetchAccounts, request } from './SelectelPage';
+import { request } from './SelectelPage';
 
 export function SelectelWizard({
   busy,
@@ -20,7 +20,7 @@ export function SelectelWizard({
 }) {
   const [lang] = useLanguage(),
     t = (en: string, ru: string) => (lang === 'ru' ? ru : en);
-  const accounts = useResource(fetchAccounts);
+  const accounts = useCloud();
   const [draft, setDraft] = useState({ name: '', account: '', username: '', password: '' });
   const [review, setReview] = useState(false),
     [error, setError] = useState('');
@@ -56,7 +56,7 @@ export function SelectelWizard({
     lock(true);
     setError('');
     try {
-      const generation = await connectionGeneration(existing, request);
+      const generation = await connectionGeneration(existing, request, t);
       await request('/connect', { ...draft, request_id: id, connection_generation: generation });
       setDraft({ ...draft, password: '' });
       dirty(false);

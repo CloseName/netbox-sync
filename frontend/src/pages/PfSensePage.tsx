@@ -14,7 +14,7 @@ export function PfSensePage() {
   const selected = resource.data?.items.find((vm) => hash === '#vm-' + vm.id);
   return (
     <main className="pf-workspace">
-      <Link to={state?.from?.startsWith('/sources?') ? state.from : list}>← pfSense</Link>
+      <Link to={typeof state?.from === 'string' && /^\/(?:sources|runs)(?:\?|$)/.test(state.from) ? state.from : list}>← {state?.bySource !== undefined ? (language === 'ru' ? 'К запускам' : 'Back to runs') : 'pfSense'}</Link>
       {selected ? (
         <>
           <h1 className="provider-name">

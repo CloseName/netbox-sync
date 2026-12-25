@@ -121,6 +121,13 @@ test('22 VMs, 9 problems, same source and schedule without per-row calls', async
   await expect(table.locator('tr')).toHaveCount(1);
   await page.goto('/runs');
   await expect(page.locator('.by-source')).toContainText('15 min');
+  await page.goto('/runs?q=pfSense');
+  const last = page.locator('.by-source th a').last();
+  await last.click();
+  await page.getByRole('link', { name: /Back to runs/ }).click();
+  await expect(page).toHaveURL(/runs\?q=pfSense/);
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
   expect(calls.every((s) => s.startsWith('GET'))).toBe(true);
 });
 test('Selectel preserves wizard input, prevents duplicate connect and locks account in edit mode', async ({
@@ -183,6 +190,7 @@ for (const language of ['ru', 'en'])
         await page.goto(path);
         if (selector === '.observations') await page.locator('.provider-tabs button').nth(1).click();
         await expect(page.locator(selector).first()).toBeVisible();
+        await expect(page.locator('.nav-count')).toHaveText('11');
         if (selector === '.observations')
           await expect(page.locator(selector)).toContainText(language === 'ru' ? 'Нет доступа' : 'Access denied');
         if (language === 'en') expect.soft(await page.locator('#content').innerText(), path).not.toMatch(/[а-яё]/i);

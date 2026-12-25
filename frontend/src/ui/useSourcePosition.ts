@@ -1,9 +1,9 @@
 import {useLayoutEffect, useRef} from 'react';
 
 // Keep navigation hints in this tab only. Never persist data from the source.
-export function useSourcePosition(search: string, ready: boolean) {
+export function useSourcePosition(search: string, ready: boolean, scope = 'sources') {
   const table = useRef<HTMLDivElement>(null);
-  const key = 'sources-scroll:' + search;
+  const key = scope + '-scroll:' + search;
   const remember = (href: string) => {
     try {
       sessionStorage.setItem(key, JSON.stringify({
@@ -22,7 +22,7 @@ export function useSourcePosition(search: string, ready: boolean) {
         sessionStorage.removeItem(key);
         const point = JSON.parse(saved);
         if (typeof point === 'number') { window.scrollTo(0,point); return; }
-        const target = Array.from(pane.querySelectorAll('tbody th a')).find(a=>a.getAttribute('href')===point.href);
+        const target = Array.from(pane.querySelectorAll('tbody a')).find(a=>a.getAttribute('href')===point.href);
         if (!(target instanceof HTMLElement)) return;
         window.scrollTo(0,point.windowTop);
         pane.scrollTop = point.tableTop;

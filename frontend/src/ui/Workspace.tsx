@@ -17,13 +17,8 @@ export function usePf() {
   if (!resource) throw Error('Missing workspace');
   return resource;
 }
-type CloudResource = ReturnType<typeof useResource<Awaited<ReturnType<typeof fetchAccounts>>>>;
-const Cloud = createContext<CloudResource | null>(null);
-export function useCloud() {
-  const data = useContext(Cloud);
-  if (!data) throw Error('Missing workspace');
-  return data;
-}
+import { Cloud, useCloud } from './CloudContext';
+export { useCloud };
 const Snapshot = createContext<DiagnosticResource | null>(null);
 export function useSnapshot() {
   const snapshot = useContext(Snapshot);
@@ -34,29 +29,22 @@ export function Workspace({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const load = useCallback((signal: AbortSignal) => fetchDiagnostics(signal), [pathname]);
   const diagnostics = useResource(load);
+  // The navigation badge must use the same complete snapshot as the lists.
+  // Refresh it on entering a provider view, reuse it between unrelated pages.
+  const path = pathname.replace(/\/$/, '') || '/';
+  const view = ['/', '/sources', '/runs', '/sources/pfsense', '/sources/selectel'].includes(path) ? path : '';
   const canRead = usePermission('source.read');
   const pf = useResource(
     useCallback(
-      (signal: AbortSignal) => {
-        if (
-          !canRead ||
-          !['/', '/sources', '/runs', '/sources/pfsense'].includes(pathname.replace(/\/$/, '') || '/')
-        )
-          return Promise.resolve({ items: [], count: 0 });
-        return fetchPfSense(signal);
-      },
-      [canRead, pathname],
+      (signal: AbortSignal) => canRead ? fetchPfSense(signal) : Promise.resolve({ items: [], count: 0 }),
+      [canRead, view],
     ),
   );
   const allowed = usePermission('bootstrap.manage');
   const cloud = useResource(
     useCallback(
-      (signal: AbortSignal) => {
-        if (!allowed || !['/', '/sources', '/runs'].includes(pathname.replace(/\/$/, '') || '/'))
-          return Promise.resolve({ items: [], import_ready: false });
-        return fetchAccounts(signal);
-      },
-      [allowed, pathname],
+      (signal: AbortSignal) => allowed ? fetchAccounts(signal) : Promise.resolve({ items: [], import_ready: false }),
+      [allowed, view],
     ),
   );
   return (
@@ -68,10 +56,11 @@ export function Workspace({ children }: { children: ReactNode }) {
   );
 }
 export function ProblemCount() {
-  const { data, error } = useSnapshot();
+  const { data, error, loading } = useSnapshot();
   const cloud = useCloud();
   const pf = usePf();
   if (
+    loading ||
     pf.loading ||
     cloud.loading ||
     pf.error ||

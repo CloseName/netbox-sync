@@ -4,7 +4,7 @@ import { localize } from '../ui/localize.ts';
 import { ProviderTabs, type ProviderTab } from '../ui/ProviderTabs';
 import { useLocation, useNavigate, Link, Navigate } from 'react-router-dom';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useResource } from '../ui/useResource';
+import { useCloud } from '../ui/CloudContext';
 import { RefreshControl } from '../ui/RefreshControl';
 import { exactTime } from '../ui/format';
 import { ProviderIcon } from '../ui/ProviderIcon';
@@ -331,7 +331,7 @@ export function SelectelPage() {
 }
 function AccountPage() {
   const navigate = useNavigate();
-  const resource = useResource(fetchAccounts);
+  const resource = useCloud();
   const { hash, state } = useLocation();
   const [tab, setTab] = useState<ProviderTab>('overview');
   const [selected, setSelected] = useState(''),
@@ -376,7 +376,7 @@ function AccountPage() {
     setError('');
     try {
       const generation = firstConnection
-        ? await prepareConnectionGeneration(draftAccount, request)
+        ? await prepareConnectionGeneration(draftAccount, request, localize)
         : connectionGeneration;
       await request(
         firstConnection ? '/connect' : '',
@@ -427,8 +427,8 @@ function AccountPage() {
   return (
     <main className="selectel-workspace">
       {focused && (
-        <Link to={state?.from?.startsWith('/sources?') ? state.from : '/sources?provider=selectel'}>
-          ← Selectel
+        <Link to={typeof state?.from === 'string' && /^\/(?:sources|runs)(?:\?|$)/.test(state.from) ? state.from : '/sources?provider=selectel'}>
+          ← {state?.bySource !== undefined ? localize('Back to runs', 'К запускам') : 'Selectel'}
         </Link>
       )}
       {focused ? (
@@ -633,7 +633,7 @@ function AccountPage() {
                       <p role="status">
                         {selectelImportReason(a.import_diagnostic.reason)}
                         {a.import_diagnostic.http_status ? ` HTTP ${a.import_diagnostic.http_status}.` : ''}
-                        {a.import_diagnostic.event_id ? ` Событие ${a.import_diagnostic.event_id}.` : ''}{' '}
+                        {a.import_diagnostic.event_id ? ` ${localize('Event', 'Событие')} ${a.import_diagnostic.event_id}.` : ''}{' '}
                         {localize(
                           'Share these details with the administrator and fix the cause first.',
                           'Передайте эти сведения администратору; сначала устраните причину отказа.',

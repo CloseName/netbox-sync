@@ -1,6 +1,7 @@
+import { useSourcePosition } from './useSourcePosition';
 import { Pagination } from './primitives';
 import { RefreshControl } from './RefreshControl';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { openRow } from './rowNavigation';
 import { Link } from 'react-router-dom';
 import { fetchSources } from '../api/sources';
@@ -88,6 +89,9 @@ export function BySource() {
       .includes(q.trim().toLowerCase()),
   );
   const pending = sources.loading || diagnostics.loading || providers.loading;
+  const { search } = useLocation();
+  const { table, remember } = useSourcePosition(search, !pending, 'by-source');
+  const origin = { from: '/runs' + search, bySource: search };
   const page = Math.min(current, Math.ceil(rows.length / size) || 1);
   const pager = !pending && (
     <Pagination
@@ -132,6 +136,7 @@ export function BySource() {
         <p role="status">…</p>
       ) : rows.length ? (
         <div
+          ref={table}
           className="scroll-region by-source"
           tabIndex={0}
           role="region"
@@ -150,14 +155,15 @@ export function BySource() {
               {rows.slice((page - 1) * size, page * size).map((row) => (
                 <tr key={row.to + row.id}>
                   <th scope="row">
-                    <Link to={row.to}>{row.name}</Link>
+                    <Link to={row.to} state={origin} onClick={() => remember(row.to)}>{row.name}</Link>
                     <small>{row.subtitle}</small>
                   </th>
                   <td>
                     <Link
                       className={'outcome ' + row.level}
                       to={'result' in row ? row.result : row.to}
-                      state={{ bySource: window.location.search }}
+                      state={origin}
+                      onClick={() => remember(row.to)}
                     >
                       {row.state}
                     </Link>

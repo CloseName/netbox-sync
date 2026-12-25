@@ -1,3 +1,4 @@
+import { useSourcePosition } from '../ui/useSourcePosition';
 import {RefreshControl} from '../ui/RefreshControl';
 import {BySource,RunTabs} from '../ui/BySource';
 import {MoscowTime,useSnapshot} from '../ui/Workspace';
@@ -255,8 +256,10 @@ function RunTable({
   context: string;
 }) {
   const journal=useLocation().state?.journal;
+  const {table,remember}=useSourcePosition(context,true,'journal');
   return (
     <div
+      ref={table}
       className="source-table run-table"
       role="region"
       aria-label={tr("Run history table")}
@@ -279,12 +282,12 @@ function RunTable({
             return (
               <tr key={run.run_id}>
                 <td>
-                  <Link to={runPath(run.run_id)} state={{ runsQuery: context,journal }}>
+                  <Link to={runPath(run.run_id)} onClick={()=>remember(runPath(run.run_id))} state={{ runsQuery: context,journal }}>
                     <MoscowTime value={run.started_at} />
                   </Link>
                 </td>
                 <td>
-                  <Link to={sourcePath(run.source_instance)}>
+                  <Link to={sourcePath(run.source_instance)} onClick={()=>remember(runPath(run.run_id))}>
                     <SourceName id={run.source_instance}/>
                   </Link>
                   <small>
@@ -294,7 +297,7 @@ function RunTable({
                   </small>
                 </td>
                 <td>
-                  <Link to={runPath(run.run_id)} state={{ runsQuery: context,journal }}>
+                  <Link to={runPath(run.run_id)} onClick={()=>remember(runPath(run.run_id))} state={{ runsQuery: context,journal }}>
                     <Badge value={runStatus(run.status, stale)} />
                   </Link>
                 </td>
