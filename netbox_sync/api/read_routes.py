@@ -74,10 +74,13 @@ def install_read_routes(
         return SyncRunDTO.from_record(run_service.get_run(run_id))
 
     @router.get("/pfsense")
-    def pfsense_list(offset: int = Query(default=0, ge=0, le=10000)):
+    def pfsense_list(request: Request, offset: int = Query(default=0, ge=0, le=10000)):
         from .catalog import call  # pylint: disable=import-outside-toplevel
 
-        return call(settings.bootstrap_socket, {"action": "pfsense-list", "offset": offset})
+        from .pfsense import with_status
+
+        page = call(settings.bootstrap_socket, {"action": "pfsense-list", "offset": offset})
+        return with_status(page, settings.bootstrap_socket, request)
 
     @router.get("/sources", response_model=SourceListDTO)
     def sources():

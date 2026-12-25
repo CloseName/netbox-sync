@@ -1,6 +1,9 @@
 import {RefreshControl} from '../ui/RefreshControl';
 import {BySource,RunTabs} from '../ui/BySource';
 import {MoscowTime,useSnapshot} from '../ui/Workspace';
+import {openRow} from '../ui/rowNavigation';
+import {publicError,knownPublicError} from '../ui/publicErrors';
+import {localize as t} from '../ui/localize';
 import {useLanguage} from '../ui/language';
 import {SourceNames,SourceName,useSourceNames} from '../ui/SourceNames';
 import {tr} from "../ui/i18n";
@@ -251,6 +254,7 @@ function RunTable({
   diagnostics: Diagnostics | null;
   context: string;
 }) {
+  const journal=useLocation().state?.journal;
   return (
     <div
       className="source-table run-table"
@@ -265,7 +269,7 @@ function RunTable({
               <th scope="col" key={label}>{tr(label)}</th>)}
           </tr>
         </thead>
-        <tbody>
+        <tbody onClick={openRow}>
           {runs.map((run) => {
             const stale = !!staleEvidence(
               run,
@@ -275,7 +279,7 @@ function RunTable({
             return (
               <tr key={run.run_id}>
                 <td>
-                  <Link to={runPath(run.run_id)} state={{ runsQuery: context }}>
+                  <Link to={runPath(run.run_id)} state={{ runsQuery: context,journal }}>
                     <MoscowTime value={run.started_at} />
                   </Link>
                 </td>
@@ -290,7 +294,7 @@ function RunTable({
                   </small>
                 </td>
                 <td>
-                  <Link to={runPath(run.run_id)} state={{ runsQuery: context }}>
+                  <Link to={runPath(run.run_id)} state={{ runsQuery: context,journal }}>
                     <Badge value={runStatus(run.status, stale)} />
                   </Link>
                 </td>
@@ -332,7 +336,7 @@ function RunDetail({ id }: { id: string }) {
         }
       />
       <p>
-        <Link to={"/runs" + (query ? "?" + query : "")}>{tr("Back to runs")}{" "}</Link>
+        <Link state={{journal:location.state?.journal}} to={typeof location.state?.bySource==='string'?'/runs'+location.state.bySource:'/runs?view=journal'+(query?'&'+query:'')}>{tr("Back to runs")}{" "}</Link>
       </p>
       <ResourceFeedback resource={run} label={tr("run")} />
       {data && (
@@ -378,6 +382,7 @@ function RunDetail({ id }: { id: string }) {
                 <dd>{tr(runAttention(data, !!stale))}</dd>
               </div>
             </dl>
+            {['FAILED','FAILED_BEFORE_WRITE','BLOCKED','LOCKED','PARTIALLY_APPLIED','OUTCOME_UNCERTAIN'].includes(data.status)&&<RunFailure run={data}/>}
             {stale && (
               <div className="evidence-note">
                 <p>{tr(staleExplanation)}</p>
@@ -396,7 +401,7 @@ function RunDetail({ id }: { id: string }) {
                 {tr("Verify the final state before planning another sync. Recorded plan counts do not confirm what was applied.")}{" "}</p>
             )}
           </section>
-          <details className="source-panel" open={data.status!=="SUCCEEDED"}>
+          <details className="source-panel">
             <summary>{tr("Plan actions")}</summary>
             <p className="muted">{tr(planExplanation)}</p>{unknownCounts(data)&&<p>{tr(countExplanation(data))}</p>}
             <dl className="source-facts">
@@ -410,10 +415,10 @@ function RunDetail({ id }: { id: string }) {
           </details>
           {(data.status!=="SUCCEEDED"||!data.finished_at)&&<section className="source-panel">
             <h2>{tr("Result message")}{" "}</h2>
-            <p>
+            <details><summary>{tr("Technical details")}</summary><p>
               {data.error_message_safe ||
                 tr("No additional result message was recorded.")}
-            </p>
+            </p></details>
             <h3>{tr("Recorded lifecycle")}{" "}</h3>
             <ol className="run-lifecycle">
               <li>
@@ -476,4 +481,17 @@ function RunDetail({ id }: { id: string }) {
       )}
     </main>
   );
+}
+
+function RunFailure({run}:{run:SyncRun}){
+ const reason=knownPublicError(run.error_code)?publicError(run.error_code):null;
+ const prevented=['FAILED_BEFORE_WRITE','BLOCKED','LOCKED'].includes(run.status);
+ return <div className="issue-advice" role="status">
+  <strong>{reason?.message??(run.status==='LOCKED'?t('Another operation holds the lock','Другая операция заняла блокировку'):
+   run.status==='BLOCKED'?t('The plan is blocked','План заблокирован'):t('Cause not confirmed','Причина не подтверждена'))}</strong>
+  <p>{prevented?t('No writes to NetBox.','Запись в NetBox не начиналась.'):run.status==='PARTIALLY_APPLIED'?
+    t('Some changes were applied.','Часть изменений внесена.'):t('Writes to NetBox cannot be ruled out.','Возможна запись в NetBox.')}</p>
+  <p>{!prevented?t('Compare the journal and NetBox before retrying.','До повтора сверь журнал и объекты в NetBox.'):
+    reason?.action??t('Check the source diagnostics and rebuild the plan.','Проверь диагностику источника и пересобери план.')}</p>
+ </div>;
 }

@@ -1,6 +1,6 @@
 # Frontend
 
-Green UI v1.0 RC4 uses React Router with browser history.
+Green UI v1.0 RC5 uses React Router with browser history.
 Routes: Problems `/`, Sources `/sources`, registration `/sources/add`,
 source sections `/sources/:sourceInstance/*`, Runs `/runs`, run `/runs/:runId`,
 the compatibility redirect `/diagnostics` to Problems, and system health `/system`. Provider pages include
@@ -20,7 +20,7 @@ installed revision before planning a separate upgrade of an older test instance.
 
 FastAPI serves the same built index only for the explicit frontend paths.
 Unknown API routes, missing assets and unknown frontend paths do not fall back
-to HTML. Vite provides the local development fallback. Use the matching RC4 auth service. The reauthentication route has been retired.
+to HTML. Vite provides the local development fallback. Use the matching RC5 auth service. The reauthentication route has been retired.
 
 Problems reads sources and diagnostics independently.
 The scrollable queue shows every source with an attention item in priority
@@ -84,15 +84,14 @@ native controls, labeled filters, sortable table headers, controlled table overf
 and reduced-motion rules. Browser checks cover navigation, direct refresh, basic
 keyboard access and overflow; they are not a WCAG conformance certification.
 
-## RC4 desktop behavior
+## RC5 desktop behavior
 
 The source configuration menu groups team, NetBox placement, networks, connection
 and removal under permission checks. Placement and network settings share one
 revision and one review. A queued removal reopens the progress view on entry.
 The schedule editor opens with the saved baseline for authorized users.
 The registry DTO has no calendar. Visible enabled hypervisors use the schedule
-endpoint and pfSense uses status, with up to four concurrent reads across
-the table. Failed reads do not fall back to a potentially misleading interval.
+endpoint with up to four concurrent reads across the table. Failed reads do not fall back to a potentially misleading interval.
 The bulk panel loads all available sources independently of registry paging.
 Administrators can disable schedules across the four providers after confirmation.
 The action requires complete provider lists. Each source is updated independently,
@@ -109,13 +108,40 @@ operation breakdown by endpoint. Counts of operations can differ from the
 number of unique mutation targets. The journal shows Moscow timestamps,
 source, outcome and trigger. Open the trigger for duration, counts and attention.
 
-## RC4 verification scope
+## RC5 provider workflow and verification
+
+The pfSense catalog remains read-only. Each catalog page (up to 50 VMs)
+uses one extra authorized local worker request for connection summaries.
+Only the focused card reads individual status with setup details. Failed
+status lookups remain unavailable. Connected manual sources, disabled
+accounts and unconfigured discovered VMs are distinct. ATTENTION is
+actionable even when the automatic schedule is off. Problems and the
+two registries share the same current provider classification. Historical
+journal results are never used as a live error feed.
+
+Selectel remains experimental. Use /sources/add?provider=selectel to
+review the account and credentials before the explicit first collection
+and NetBox import. Secrets stay in the mounted form. Editing the existing
+connection locks the account number and saves access without collecting.
+An account requiring credentials uses the existing first-connection flow.
+Account hashes scope review state. Resource coverage comes from product
+observations. Partial coverage is a warning even with a confirmed import.
+Individual linked objects are viewed in NetBox. No synthetic objects or
+destructive plan rows are inferred from absent data.
+
+2026-12-25 verification uses isolated fixtures in frontend/e2e/rc5.spec.ts
+and tests/test_pfsense_batch.py. Test with both languages and themes at
+1280, 1366, 1600, 1920 and 2560 pixel desktop widths. The sample has 22 VMs
+including nine issues and eight unconnected VMs. Separately verify actual
+permissions, network failures, schedules and resource links on netbox-test.
+
+## Desktop acceptance
 
 Compare the local authenticated build against Green v0.9.3 using the same
 viewport, language and theme. Verify the default Problems route, responsive
 navigation, source selection, restored scroll position, and the two Runs views.
 Mixed registry links open a focused Selectel account or pfSense VM. The
-provider lists remain available for setup and administration. Collection,
+pfSense list is now the main registry filtered by platform. Collection,
 credentials and schedules continue to use each provider's own API.
 A saved discovery can be read from Overview without starting a collection.
 Inventory and plan use independent filters and pagination. A plan row previews

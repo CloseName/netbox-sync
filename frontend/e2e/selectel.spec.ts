@@ -1,4 +1,5 @@
 import {test,expect} from './auth-fixture';
+test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('netbox-sync.language','ru'))});
 
 test('Selectel delete and reconnect can be repeated with automatic first collection and schedules off',async({page})=>{
  let row:any={account:'29916',name:'Cycle account',username:'reader',status:'completed',enabled:true,needs_credentials:false};
@@ -28,6 +29,7 @@ test('Selectel delete and reconnect can be repeated with automatic first collect
  });
  await page.goto('/sources/selectel');
  for(let cycle=1;cycle<=3;cycle++){
+  if(cycle>1)await page.getByRole('button',{name:'Подключение',exact:true}).click();
   const lifecycle=page.locator('details').filter({has:page.locator('summary', {hasText:'Отсоединение и удаление'})});
   await lifecycle.locator('summary').first().click();
   await page.getByRole('button',{name:'Удалить аккаунт',exact:true}).click();
@@ -36,6 +38,7 @@ test('Selectel delete and reconnect can be repeated with automatic first collect
   await expect(lifecycle.getByRole('checkbox')).toHaveCount(1);
   await lifecycle.getByRole('checkbox').check();
   await page.getByRole('button',{name:'Подтвердить удаление аккаунта'}).click();
+  if(page.url().includes('#account-')){await expect(page.locator('.account-card')).toHaveCount(0);await page.goto('/sources/selectel');}
   await expect(page.locator('.account-card')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Подготовить повторное подключение'})).toHaveCount(0);
   await page.reload();
@@ -45,6 +48,7 @@ test('Selectel delete and reconnect can be repeated with automatic first collect
   await page.getByLabel('Номер аккаунта').fill('29916');
   await page.getByLabel('Сервисный пользователь',{exact:true}).fill('reader');
   await page.getByLabel('Пароль',{exact:true}).fill('cycle-secret');
+  await page.getByRole('button',{name:'Продолжить'}).click();
   await page.getByRole('button',{name:'Подключить и собрать'}).click();
   await expect(page.getByRole('button',{name:'Сбор выполняется…'})).toBeDisabled();
   expect(collections).toBe(cycle);expect(row.schedule.kind).toBe('off');expect(row.next_run).toBeNull();
@@ -106,8 +110,9 @@ test('Selectel account onboarding, run and NetBox navigation do not expose saved
  await page.getByLabel('Номер аккаунта').fill('29916');
  await page.getByLabel('Сервисный пользователь').fill('reader');
  await page.getByLabel('Пароль',{exact:true}).fill('fixture-secret');
+  await page.getByRole('button',{name:'Продолжить'}).click();
  await page.getByRole('button',{name:'Подключить и собрать'}).click();
- await expect(page.getByRole('button',{name:'Тестовый Selectel'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Тестовый Selectel/})).toBeVisible();
  await expect(page.getByText('Сбор и импорт выполняются',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Сбор выполняется…'})).toBeDisabled();
  expect(collections).toBe(1);
@@ -136,6 +141,7 @@ for(const error of ['IMPORT_UNCONFIRMED','RUN_INTERRUPTED']){
   });
   await page.goto('/sources/selectel');
   await expect(page.getByRole('button',{name:'Собрать и обновить'})).toBeDisabled();
+  await page.getByText('Подробности запуска').click();
   await expect(page.getByText('f5f3efcc-436a-4caf-8d21-d5492ba94f4c',{exact:false})).toBeVisible();
  });
 }
@@ -225,6 +231,7 @@ test('Uncertain account deletion has one confirmation and disappears after recei
  await expect(lifecycle.getByRole('checkbox')).toHaveCount(1);
  await lifecycle.getByRole('checkbox').check();
  await page.getByRole('button',{name:'Подтвердить удаление аккаунта'}).click();
+  if(page.url().includes('#account-')){await expect(page.locator('.account-card')).toHaveCount(0);await page.goto('/sources/selectel');}
  await expect(page.locator('.account-card')).toHaveCount(0);
  expect(deletes).toBe(1);
  await page.reload();

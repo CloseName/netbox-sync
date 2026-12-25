@@ -230,11 +230,57 @@ def _set_schedule(path, state, data):
     return public(state)
 
 
+def _status(path):
+    """Use identical expiry rules for the summary and detail endpoints."""
+    current = _read_state(path)
+    if current.get("status") == "RUNNING" and time.time() - current.get("started_at", 0) > 130:
+        current.update(status="ATTENTION", error="OUTCOME_UNKNOWN")
+    return public(current)
+
+
+def _statuses(store, payload):
+    """Read one catalog page under a single authorization, excluding setup details."""
+    from .api.auth import AuthClient
+
+    ids = payload.get("ids")
+    if (
+        set(payload) != {"action", "operation", "ids", "session"}
+        or not isinstance(ids, list)
+        or not 1 <= len(ids) <= 50
+        or any(type(vm) is not int or not 0 < vm <= 2147483647 for vm in ids)
+    ):
+        raise ControlError("CONTROL_REQUEST_INVALID")
+    AuthClient("/run/netbox-sync-auth/worker.sock").call(
+        "authorize", session=payload["session"], permission="source.read", audit=False
+    )
+    fields = (
+        "status",
+        "error",
+        "error_stage",
+        "address",
+        "collected_at",
+        "ssh_port",
+        "sync_enabled",
+        "interval_minutes",
+        "next_attempt",
+    )
+    result = {}
+    for vm in ids:
+        try:
+            state = _status(_state_path(store, vm))
+            result[str(vm)] = {k: state[k] for k in fields if k in state}
+        except (ControlError, OSError, ValueError, TypeError, AttributeError):
+            result[str(vm)] = {"status": "UNAVAILABLE"}
+    return result
+
+
 def handle(store, lock_path, payload, *, scheduled_policy=None):
     """Authorize and serialize per-VM setup, scheduling and bounded collection operations."""
 
     from .api.auth import AuthClient
 
+    if payload.get("operation") == "statuses" and scheduled_policy is None:
+        return _statuses(store, payload)
     if (
         set(payload) != {"action", "operation", "vm_id", "session", "data"}
         or type(payload["vm_id"]) is not int
@@ -262,10 +308,7 @@ def handle(store, lock_path, payload, *, scheduled_policy=None):
     path = _state_path(store, vm)
 
     if operation == "status":
-        current = _read_state(path)
-        if current.get("status") == "RUNNING" and time.time() - current.get("started_at", 0) > 130:
-            current.update(status="ATTENTION", error="OUTCOME_UNKNOWN")
-        return public(current)
+        return _status(path)
     policy = (
         scheduled_policy
         if scheduled_policy is not None

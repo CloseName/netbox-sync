@@ -18,6 +18,7 @@ for(const role of ['viewer','operator','admin'])test(`expired evidence with succ
  });
  await page.goto('/sources/source-1/sync');
  await expect(page.getByText('The saved plan has expired. This is not a synchronization failure.')).toBeVisible();
+ await expect(page.getByText('No plan yet',{exact:true})).toHaveCount(0);
  await expect(page.getByText('The discovery result has expired. Run history is unchanged.')).toBeVisible();
  await expect(page.getByRole('alert').filter({hasText:/RESULT_EXPIRED|Plan could not/})).toHaveCount(0);
  if(role==='viewer'){await expect(page.getByText('An Operator or Admin can build a new plan.')).toBeVisible();await expect(page.getByRole('button',{name:'Build plan',exact:true})).toBeDisabled();}
