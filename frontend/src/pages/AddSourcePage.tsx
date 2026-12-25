@@ -100,6 +100,7 @@ export function AddSourcePage() {
   useEffect(()=>{if(blocker.state==='blocked')exitDialog.current?.showModal();else exitDialog.current?.close();},[blocker.state]);
   useEffect(()=>{const leave=(event:BeforeUnloadEvent)=>{if(dirty&&!created){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',leave);return()=>window.removeEventListener('beforeunload',leave);},[dirty,created]);
   const go=(next:number)=>setParams({step:String(next)});
+  useEffect(() => { window.scrollTo(0, 0); }, [step, cloud]);
   function invalidate(){setRecoveryGeneration(value=>value+1);if(token)void cancelOnboarding(token).catch(()=>{});setToken('');setReview(false);setExpiresAt(null);}
   useEffect(()=>{if(created){remembered=null;saveSourceDraft(owner,null);navigate(restored?sourcePath(created.source_instance):'/sources',{replace:true,state:{addedSource:{name:created.name,id:created.source_instance,teamUnconfirmed}}});}},[created,navigate,teamUnconfirmed,restored]);
   useEffect(()=>{remembered=created?null:{owner:owner??'',type,connection,draft,preview,uncertain};
@@ -383,7 +384,7 @@ export function AddSourcePage() {
             </div>
             <div className="step-actions"><button type="button" onClick={()=>navigate('/sources')}>{t('Cancel','Отмена')}</button>
             <button className="primary" disabled={busy||(managed&&!connection.verify_ssl)}>
-              {busy?tr('Testing…'):t('Continue','Продолжить')} →
+              {busy?tr('Testing…'):t('Continue','Продолжить')} <span aria-hidden="true">→</span>
             </button></div>
             <details className="mini-access"><summary>{t('Prepare local access','Как подготовить локальный доступ')}</summary>
               {type==='esxi'?<ol><li>{t('In ESXi Host Client open Manage → Security & users → Users.','В ESXi Host Client открой Управление → Безопасность и пользователи → Пользователи.')}</li>

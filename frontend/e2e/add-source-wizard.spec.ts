@@ -37,8 +37,8 @@ async function fixture(page:any,role='admin',provider='esxi',failure='',hostId='
 }
 async function connect(page:any,provider='esxi'){
   await page.getByLabel('Source type').selectOption(provider);
-  await page.getByLabel('Hostname or IPv4 address').fill('fixture.example.test');
-  await expect(page.getByLabel('Hostname or IPv4 address')).toHaveValue('fixture.example.test');
+  await page.getByLabel('Server address').fill('fixture.example.test');
+  await expect(page.getByLabel('Server address')).toHaveValue('fixture.example.test');
   await page.locator('[name=username]').fill(provider==='esxi'?'netbox-sync':'netbox-sync@pve');
   if(provider==='proxmox')await page.locator('[name=token_id]').fill('netbox-sync');
   await page.locator('[name=secret]').fill(randomUUID());
@@ -67,7 +67,7 @@ for(const role of ['admin','operator'])for(const provider of ['esxi','proxmox'])
 
 test('connection refusal retains fields, secret stays out of storage, exit is guarded',async({page})=>{
   await fixture(page,'admin','esxi','SOURCE_AUTH_FAILED');await connect(page);
-  await expect(page.getByRole('alert').first()).toContainText('Authentication was rejected');
+  await expect(page.getByRole('alert').first()).toContainText('Source rejected sign-in');
   await expect(page.locator('[name=secret]')).not.toBeEmpty();
   const protectedValue=await page.locator('[name=secret]').inputValue();
   expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,location.href]))).not.toContain(protectedValue);
@@ -85,11 +85,11 @@ test('viewer cannot open source registration',async({page})=>{
 
 
 test('provider change clears provider-specific secrets and keeps address',async({page})=>{
- await fixture(page);await page.getByLabel('Hostname or IPv4 address').fill('fixture.example.test');
+ await fixture(page);await page.getByLabel('Server address').fill('fixture.example.test');
  await page.locator('[name=username]').fill('netbox-sync@pve');await page.locator('[name=secret]').fill(randomUUID());
  await page.getByLabel('Source type').selectOption('esxi');
  await expect(page.locator('[name=secret]')).toBeEmpty();await expect(page.locator('[name=token_id]')).toHaveCount(0);
- await expect(page.getByLabel('Hostname or IPv4 address')).toHaveValue('fixture.example.test');
+ await expect(page.getByLabel('Server address')).toHaveValue('fixture.example.test');
  await expect(page.getByLabel('Verify TLS certificate')).toBeChecked();
  await page.screenshot({path:test.info().outputPath('wizard-connection.png'),fullPage:true});
 });
@@ -97,8 +97,8 @@ test('provider change clears provider-specific secrets and keeps address',async(
 test('changing tested address requires a new check and preserves placement',async({page})=>{
  await fixture(page);await connect(page);await placement(page);
  await page.getByRole('button',{name:'Back',exact:true}).click();
- await page.getByLabel('Hostname or IPv4 address').fill('another.example.test');
- await expect(page.getByRole('button',{name:'2 Source settings'})).toBeDisabled();
+ await page.getByLabel('Server address').fill('another.example.test');
+ await expect(page.getByRole('button',{name:'2 Placement in NetBox'})).toBeDisabled();
  await expect(page.locator('[name=secret]')).toBeEmpty();
  await page.locator('[name=secret]').fill(randomUUID());await page.getByRole('button',{name:'Continue',exact:true}).click();
  await expect(page.getByLabel('Display name',{exact:true})).toHaveValue('Fixture host');
@@ -142,7 +142,7 @@ test('secret-only draft guards exit and a late probe cannot advance a new wizard
  await page.getByRole('link',{name:'Add Source',exact:true}).first().click();
  const cancelled=page.waitForRequest(request=>request.url().endsWith('/cancel-onboarding'));
  release();await cancelled;await expect(page.locator('[name=secret]')).toBeEmpty();
- await expect(page.getByRole('button',{name:'2 Source settings'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'2 Placement in NetBox'})).toBeDisabled();
 });
 
 for(const code of ['ONBOARDING_TOKEN_INVALID','PROBE_RECEIPT_INVALID'])test(`receipt expires during placement review ${code}`,async({page})=>{
@@ -151,7 +151,7 @@ for(const code of ['ONBOARDING_TOKEN_INVALID','PROBE_RECEIPT_INVALID'])test(`rec
  await page.getByRole('button',{name:'Continue',exact:true}).click();
  await expect(page.locator('[name=secret]')).toBeVisible();
  await expect(page.getByRole('alert').first()).toContainText('expired');
- await expect(page.getByLabel('Hostname or IPv4 address')).toHaveValue('fixture.example.test');
+ await expect(page.getByLabel('Server address')).toHaveValue('fixture.example.test');
  await page.locator('[name=secret]').fill(randomUUID());await page.getByRole('button',{name:'Continue',exact:true}).click();
  await expect(page.getByLabel('Display name',{exact:true})).toHaveValue('Fixture host');
  await expect(page.getByText('Test site',{exact:true}).first()).toBeVisible();
@@ -256,7 +256,7 @@ for(const role of ['admin','operator'])test(`removed host recovery is explicit a
 for(const lang of ['en','ru'])test(`inconsistent hardware UUID refuses without clearing form ${lang}`,async({page})=>{
  const server=await fixture(page,'admin','esxi','HOST_IDENTITY_INCONSISTENT');
  await page.getByLabel('Source type').selectOption('esxi');
- await page.getByLabel('Hostname or IPv4 address').fill('fixture.example.test');
+ await page.getByLabel('Server address').fill('fixture.example.test');
  await page.locator('[name=username]').fill('netbox-sync');
  await page.locator('[name=secret]').fill(randomUUID());
  if(lang==='ru')await setLanguage(page,lang);
@@ -344,14 +344,14 @@ test('malformed lifecycle review does not crash source configuration',async({pag
 test('reload retains explicit TLS and endpoint but never credentials',async({page})=>{
  await fixture(page);
  await page.getByLabel('Source type').selectOption('esxi');
- await page.getByLabel('Hostname or IPv4 address').fill('fixture.example.test');
+ await page.getByLabel('Server address').fill('fixture.example.test');
  await page.getByLabel('HTTPS port').fill('8443');
  await page.getByLabel('Verify TLS certificate').uncheck();
  const secret=randomUUID();await page.locator('[name=secret]').fill(secret);
  await page.locator('[name=username]').fill('service-user');
  await page.reload();
  await expect(page.getByLabel('Source type')).toHaveValue('esxi');
- await expect(page.getByLabel('Hostname or IPv4 address')).toHaveValue('fixture.example.test');
+ await expect(page.getByLabel('Server address')).toHaveValue('fixture.example.test');
  await expect(page.getByLabel('HTTPS port')).toHaveValue('8443');
  await expect(page.getByLabel('Verify TLS certificate')).not.toBeChecked();
  await expect(page.locator('[name=secret]')).toHaveValue('');
