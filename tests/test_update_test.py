@@ -445,3 +445,151 @@ def test_point_probe_requires_both_test_preflights(monkeypatch, capsys):
                          'b35f4e5e-9f52-4377-8ed9-79c35979169f']) == 0
     assert calls == ['sync', 'guard', 'probe']
     assert 'SELECTEL_POINT_PROBE:' in capsys.readouterr().out
+
+
+@pytest.fixture
+def rc_repo(tmp_path, monkeypatch):
+    """Use a local origin so both fetched and advertised refs are real, offline Git data."""
+    repo = tmp_path / "source"
+    repo.mkdir()
+    git = ("git", "-C", str(repo))
+    updater.run(*git, "init", "--quiet", "-b", "main")
+    updater.run(*git, "config", "user.email", "test@example.invalid")
+    updater.run(*git, "config", "user.name", "Test")
+    updater.run(*git, "config", "commit.gpgsign", "false")
+    updater.run(*git, "config", "core.autocrlf", "false")
+    updater.run(*git, "remote", "add", "origin", str(repo))
+    updater.run(*git, "commit", "--quiet", "--allow-empty", "-m", "stable")
+    base = updater.run(*git, "rev-parse", "HEAD")
+    updater.run(*git, "switch", "-c", updater.RC_BRANCH)
+    (repo / "frontend/src").mkdir(parents=True)
+    (repo / "frontend/src/main.tsx").write_text("ui")
+    updater.run(*git, "add", "frontend")
+    updater.run(*git, "commit", "--quiet", "-m", "candidate")
+    commit = updater.run(*git, "rev-parse", "HEAD")
+    updater.run(*git, "fetch", "--quiet", "origin")
+    monkeypatch.setattr(updater, "RC_BASE", base)
+    monkeypatch.setattr(updater, "RC_COMMIT", commit)
+    return repo, git, base, commit
+
+
+def test_rc_exact_candidate_requires_explicit_opt_in(rc_repo):
+    repo, git, base, commit = rc_repo
+    updater.check_revision(repo, base, False)
+    with pytest.raises(subprocess.CalledProcessError):
+        updater.check_revision(repo, commit, False)
+    updater.check_revision(repo, commit, True)
+    with pytest.raises(updater.UpdateError):
+        updater.check_revision(repo, base, True)
+    assert updater.run(*git, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("ref", ["refs/remotes/origin/main", "refs/remotes/origin/", "refs/heads/"])
+def test_rc_rejects_moved_fetched_or_advertised_branch(rc_repo, ref):
+    repo, git, base, commit = rc_repo
+    if ref.endswith("/"):
+        updater.run(*git, "update-ref", ref + updater.RC_BRANCH, base)
+    else:
+        updater.run(*git, "update-ref", ref, commit)
+    with pytest.raises(updater.UpdateError):
+        updater.check_revision(repo, commit, True)
+
+
+@pytest.mark.parametrize("path", ["deploy/install.py", "frontend/package.json", "netbox_sync/api.py"])
+def test_rc_rejects_changes_outside_ui_even_if_pinned(rc_repo, monkeypatch, path):
+    repo, git, _, _ = rc_repo
+    (repo / path).parent.mkdir(exist_ok=True)
+    (repo / path).write_text("change")
+    updater.run(*git, "add", path)
+    updater.run(*git, "commit", "--quiet", "--amend", "--no-edit")
+    commit = updater.run(*git, "rev-parse", "HEAD")
+    monkeypatch.setattr(updater, "RC_COMMIT", commit)
+    updater.run(*git, "fetch", "--quiet", "origin")
+    with pytest.raises(updater.UpdateError, match="outside"):
+        updater.check_revision(repo, commit, True)
+
+
+@pytest.mark.parametrize("extra", [
+    ["--with-guard"], ["--apply"], ["--diagnose-selectel", "1", "run"],
+    ["--diagnose-selectel-matching", "1"], ["--diagnose-selectel-hardware", "1"],
+    ["--probe-selectel-hardware", "1", "server"],
+])
+def test_rc_rejects_other_modes_and_unacknowledged_apply(monkeypatch, extra):
+    monkeypatch.setattr(updater, "run", lambda *args: pytest.fail("No commands"))
+    with pytest.raises(SystemExit):
+        updater.main(["--allow-rc", "--commit", updater.RC_COMMIT, *extra])
+
+
+def test_rc_cli_defaults_to_read_only_and_rechecks_before_apply(monkeypatch):
+    calls = []
+
+    def refuse(root, source, commit, allow_rc=False):
+        calls.append((commit, allow_rc))
+        raise updater.UpdateError("base not ready")
+
+    monkeypatch.setattr(updater, "preflight", refuse)
+    monkeypatch.setattr(updater, "run", lambda *args: pytest.fail("Must stop before pause"))
+    args = ["--allow-rc", "--commit", updater.RC_COMMIT]
+    assert updater.main(args) == 1
+    assert updater.main([*args, "--apply", "--idle-confirmed"]) == 1
+    assert calls == [(updater.RC_COMMIT, True)] * 2
+
+
+def test_rc_preflight_requires_healthy_installed_base(monkeypatch, config):
+    root = config
+    source = root / "repo"
+    release = root / "releases" / updater.RC_BASE
+    resolve = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda p, *a, **kw: release if p == root / "current" else resolve(p, *a, **kw))
+    monkeypatch.setattr(updater, "ROOT", root)
+    monkeypatch.setattr(updater, "os", SimpleNamespace(name="posix", geteuid=lambda: 0))
+    monkeypatch.setattr(updater.socket, "gethostname", lambda: "netbox-test")
+    monkeypatch.setattr(updater.shutil, "disk_usage", lambda path: SimpleNamespace(free=5 * 1024**3))
+    calls = []
+
+    def command(*args):
+        if "remote" in args:
+            return "https://github.com/CloseName/netbox-sync"
+        if "rev-parse" in args:
+            return updater.RC_COMMIT
+        if "--check" in args:
+            calls.append("install-check")
+        return ""
+
+    monkeypatch.setattr(updater, "run", command)
+    monkeypatch.setattr(updater, "check_revision", lambda *args: calls.append("revision"))
+    monkeypatch.setattr(updater, "check_schedulers", lambda *args: calls.append("schedulers"))
+    monkeypatch.setattr(updater, "verify_runtime", lambda root, sha: calls.append(sha))
+    assert updater.preflight(root, source, updater.RC_COMMIT, allow_rc=True) == release
+    assert calls == ["revision", "schedulers", updater.RC_BASE, "install-check"]
+    release = root / "releases/old"
+    with pytest.raises(updater.UpdateError, match="base"):
+        updater.preflight(root, source, updater.RC_COMMIT, allow_rc=True)
+    assert calls.count("install-check") == 1
+
+
+def test_rc_rejects_second_commit_even_if_both_only_touch_frontend(rc_repo, monkeypatch):
+    repo, git, _, _ = rc_repo
+    (repo / "frontend/src/main.tsx").write_text("ui2")
+    updater.run(*git, "commit", "-am", "second")
+    commit = updater.run(*git, "rev-parse", "HEAD")
+    monkeypatch.setattr(updater, "RC_COMMIT", commit)
+    updater.run(*git, "fetch", "--quiet", "origin")
+    with pytest.raises(updater.UpdateError, match="single commit"):
+        updater.check_revision(repo, commit, True)
+
+
+def test_rc_apply_uses_normal_sync_workflow_without_guard(workflow, monkeypatch, capsys):
+    root, calls, _ = workflow
+    monkeypatch.setattr(updater, "ROOT", root)
+    monkeypatch.setattr(updater, "RC_COMMIT", SHA)
+    monkeypatch.setattr(updater, "GuardUpdate", lambda *args: pytest.fail("No Guard update"))
+    monkeypatch.setattr(updater, "preflight", lambda *args: calls.append(args) or root / "releases" / updater.RC_BASE)
+    assert updater.main(["--allow-rc", "--commit", SHA, "--apply", "--idle-confirmed"]) == 0
+    assert calls[0] == (root, root / "repo", SHA, True)
+    install = next(call for call in calls if "--no-start" in call)
+    assert install[install.index("--release-id") + 1] == SHA
+    start = next(call for call in calls if "up" in call)
+    assert updater.SCHEDULER not in start
+    assert calls[-1] == ("verified",)
+    assert "UPDATE_OK: " + SHA in capsys.readouterr().out
